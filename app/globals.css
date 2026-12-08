@@ -1,0 +1,94 @@
+@import "tailwindcss";
+@source "../components/**/*.{ts,tsx}";
+@source "../app/**/*.{ts,tsx}";
+@source "../lib/**/*.{ts,tsx}";
+
+:root {
+  --pc-body-bg: #f6f7fb;
+  --pc-heading-color: #222222;
+  --pc-sidebar-color: #39465f;
+  --pc-primary: #4099ff;
+  --pc-success: #2ed8b6;
+  --pc-warning: #ffb64d;
+  --pc-danger: #ff5370;
+  --pc-info: #00bcd4;
+  --pc-card-shadow: 0 1px 2.94px 0.06px rgba(4, 26, 55, 0.16);
+  --pc-card-hover-shadow: 0px 8px 24px rgba(27, 46, 94, 0.12);
+  --pc-sidebar-shadow: 2px 0 2.94px 0.06px rgba(4, 26, 55, 0.16);
+}
+
+body {
+  background-color: var(--pc-body-bg);
+  color: #222222;
+}
+
+/* Gradient Able Signature Gradients */
+.bg-grd-primary {
+  background: linear-gradient(45deg, #4099ff, #73b4ff);
+}
+
+.bg-grd-indigo {
+  background: linear-gradient(45deg, #4099ff, #6e7ff3);
+}
+
+.bg-grd-teal {
+  background: linear-gradient(45deg, #38a9f9, #43e9b3);
+}
+
+.bg-grd-success {
+  background: linear-gradient(45deg, #2ed8b6, #59e0c5);
+}
+
+.bg-grd-warning {
+  background: linear-gradient(45deg, #ffb64d, #ffcb80);
+}
+
+.bg-grd-danger {
+  background: linear-gradient(45deg, #ff5370, #ff869a);
+}
+
+.bg-grd-info {
+  background: linear-gradient(45deg, #00bcd4, #08e3ff);
+}
+
+.bg-grd-dark {
+  background: linear-gradient(45deg, #3b4650, #647688);
+}
+
+.bg-light-primary {
+  background-color: #ecf5ff;
+  color: #4099ff;
+}
+
+.bg-light-success {
+  background-color: #eafbf8;
+  color: #1aa88a;
+}
+
+.bg-light-warning {
+  background-color: #fff8ed;
+  color: #d98a18;
+}
+
+.bg-light-danger {
+  background-color: #ffeef1;
+  color: #e03553;
+}
+
+/* Gradient Able Card & Shadow Surfaces */
+.pc-card {
+  background-color: #ffffff;
+  border-radius: 8px;
+  box-shadow: var(--pc-card-shadow);
+  border: 1px solid rgba(219, 224, 229, 0.65);
+  transition: box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.pc-card-interactive:hover {
+  box-shadow: var(--pc-card-hover-shadow);
+}
+
+.pc-sidebar-surface {
+  background-color: #ffffff;
+  box-shadow: var(--pc-sidebar-shadow);
+}
