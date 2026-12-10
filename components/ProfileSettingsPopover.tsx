@@ -4,8 +4,12 @@ import React, {useState} from 'react';
 import {
   Camera,
   Check,
+  CheckCircle2,
+  ExternalLink,
   LogOut,
+  RefreshCw,
   Save,
+  Send,
   ShieldCheck,
   User,
 } from 'lucide-react';
@@ -14,7 +18,7 @@ import {
   GRADIENT_ABLE_HEADER_PRESETS,
   getMemberAvatarUrl,
 } from '@/lib/class-logic';
-import type {ClassMember} from '@/lib/types';
+import type {ClassMember, ClassStateData} from '@/lib/types';
 
 interface ProfileSettingsPopoverProps {
   member: ClassMember;
@@ -29,6 +33,7 @@ interface ProfileSettingsPopoverProps {
     telegramChatId?: string;
     telegramUsername?: string;
   }) => Promise<void>;
+  onDataSynced?: (data: ClassStateData) => void;
   onLogout: () => Promise<void>;
 }
 
@@ -38,6 +43,7 @@ export function ProfileSettingsPopover({
   headerPresetId,
   onSelectHeaderPreset,
   onSaveProfile,
+  onDataSynced,
   onLogout,
 }: ProfileSettingsPopoverProps) {
   const isPengurus = member.role === 'pengurus';
@@ -54,6 +60,73 @@ export function ProfileSettingsPopover({
   const [newPassword, setNewPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [tgBusy, setTgBusy] = useState(false);
+  const [tgMessage, setTgMessage] = useState('');
+  const [tgLinkOpened, setTgLinkOpened] = useState(false);
+
+  const handleOpenTelegramVerify = async () => {
+    setTgBusy(true);
+    setTgMessage('');
+    try {
+      const res = await fetch('/api/class-data', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'GET_TELEGRAM_VERIFY_LINK'}),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setTgMessage(json?.error || 'Gagal membuat tautan verifikasi.');
+        return;
+      }
+      if (!json.verifyUrl) {
+        setTgMessage(
+          'Username bot Telegram belum diatur oleh Pengurus di menu Broadcast Telegram.'
+        );
+        return;
+      }
+      window.open(json.verifyUrl, '_blank', 'noopener,noreferrer');
+      setTgLinkOpened(true);
+      setTgMessage(
+        'Klik tombol START di Telegram, lalu tekan "Cek Verifikasi" di bawah.'
+      );
+    } catch {
+      setTgMessage('Gagal menghubungi server.');
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleCheckTelegramVerify = async () => {
+    setTgBusy(true);
+    setTgMessage('');
+    try {
+      const res = await fetch('/api/class-data', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'VERIFY_MY_TELEGRAM'}),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setTgMessage(json?.error || 'Gagal memeriksa verifikasi.');
+        return;
+      }
+      if (json.verified && json.data) {
+        setTelegramChatId(json.telegramChatId || '');
+        setTgLinkOpened(false);
+        setTgMessage('Berhasil! Akun Telegram Anda sudah terhubung.');
+        onDataSynced?.(json.data);
+      } else {
+        setTgMessage(
+          json.message ||
+            'Belum terdeteksi. Pastikan Anda sudah menekan START di bot Telegram.'
+        );
+      }
+    } catch {
+      setTgMessage('Gagal menghubungi server.');
+    } finally {
+      setTgBusy(false);
+    }
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -295,6 +368,62 @@ export function ProfileSettingsPopover({
             {saving ? 'Menyimpan...' : 'Simpan Profil'}
           </button>
         </form>
+      </div>
+
+      {/* Verifikasi Bot Telegram Card */}
+      <div className="pc-card p-3 space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#29344a]">
+            <Send className="w-3.5 h-3.5 text-[#0088cc]" />
+            Notifikasi Bot Telegram
+          </span>
+          {member.telegramChatId ? (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+              <CheckCircle2 className="w-3 h-3" />
+              Terhubung
+            </span>
+          ) : (
+            <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">
+              Belum Terhubung
+            </span>
+          )}
+        </div>
+
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          {member.telegramChatId
+            ? `Chat ID tersimpan (${member.telegramChatId}). Anda akan menerima japri otomatis saat ada tugas atau pesan baru.`
+            : 'Hubungkan Telegram agar bot bisa mengirim pengingat tugas & info kelas langsung ke chat Anda.'}
+        </p>
+
+        {tgMessage && (
+          <p className="text-[11px] text-sky-700 bg-sky-50 border border-sky-100 rounded px-2 py-1.5 leading-snug">
+            {tgMessage}
+          </p>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={tgBusy}
+            onClick={() => void handleOpenTelegramVerify()}
+            className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#0088cc] hover:bg-[#0077b5] rounded-md transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <ExternalLink className="w-3 h-3" />
+            {member.telegramChatId ? 'Hubungkan Ulang' : 'Hubungkan Telegram'}
+          </button>
+
+          {(!member.telegramChatId || tgLinkOpened) && (
+            <button
+              type="button"
+              disabled={tgBusy}
+              onClick={() => void handleCheckTelegramVerify()}
+              className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#0088cc] bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-md transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3 h-3 ${tgBusy ? 'animate-spin' : ''}`} />
+              Cek Verifikasi
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Theme & Logout Card */}

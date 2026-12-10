@@ -21,20 +21,20 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'KelasSync 07TPLP017 — Sistem Manajemen Kelas & Broadcast',
+  title: 'JalurKelas — Satu Wadah Informasi, Tugas & Diskusi Kelas',
   description:
-    'Platform manajemen akademik kelas 07TPLP017 untuk pengurus dan anggota: kelola tugas mingguan, checklist penyelesaian mandiri, forum diskusi tugas, jadwal & absensi kuliah, generator kelompok, serta broadcast notifikasi Telegram.',
+    'JalurKelas adalah platform manajemen akademik terpadu untuk ketua kelas dan mahasiswa: kelola tugas mingguan, checklist penyelesaian mandiri, forum diskusi tugas, jadwal & absensi kuliah, generator kelompok, serta broadcast notifikasi Telegram.',
   openGraph: {
-    title: 'KelasSync 07TPLP017 — Sistem Manajemen Kelas & Broadcast',
+    title: 'JalurKelas — Satu Wadah Informasi, Tugas & Diskusi Kelas',
     description:
-      'Platform manajemen akademik kelas 07TPLP017 untuk pengurus dan anggota.',
+      'JalurKelas — Satu wadah untuk seluruh informasi, tugas, jadwal, dan diskusi kelas.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'KelasSync 07TPLP017 — Sistem Manajemen Kelas & Broadcast',
+    title: 'JalurKelas — Satu Wadah Informasi, Tugas & Diskusi Kelas',
     description:
-      'Platform manajemen akademik kelas 07TPLP017 untuk pengurus dan anggota.',
+      'JalurKelas — Satu wadah untuk seluruh informasi, tugas, jadwal, dan diskusi kelas.',
   },
 };
 

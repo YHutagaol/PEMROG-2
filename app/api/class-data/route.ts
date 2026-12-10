@@ -3,10 +3,12 @@ import {getClassStore, saveClassStore} from '@/lib/server-store';
 import {
   SESSION_COOKIE_NAME,
   createSessionToken,
+  createTelegramVerifyCode,
   hashPassword,
   sanitizeClassState,
   verifyPassword,
   verifySessionToken,
+  verifyTelegramVerifyCode,
 } from '@/lib/auth';
 import {
   canManageClass,
@@ -148,36 +150,48 @@ function attachSessionCookie(res: NextResponse, memberId: string): NextResponse 
 }
 
 export async function GET(req: NextRequest) {
-  const store = getClassStore();
-  const needsSetup = store.members.length === 0;
-  const currentUser = getAuthenticatedMember(req, store.members);
+  try {
+    const store = await getClassStore();
+    const needsSetup = store.members.length === 0;
+    const currentUser = getAuthenticatedMember(req, store.members);
 
-  if (needsSetup || !currentUser) {
+    if (needsSetup || !currentUser) {
+      return NextResponse.json({
+        needsSetup,
+        className: store.className,
+        currentUser: null,
+        data: null,
+      });
+    }
+
+    const safeState = sanitizeClassState(store);
+    const safeUser =
+      safeState.members.find((m) => m.id === currentUser.id) || null;
+
     return NextResponse.json({
-      needsSetup,
+      needsSetup: false,
       className: store.className,
-      currentUser: null,
-      data: null,
+      currentUser: safeUser,
+      data: safeState,
     });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal memuat data kelas dari server database.',
+      },
+      {status: 500}
+    );
   }
-
-  const safeState = sanitizeClassState(store);
-  const safeUser =
-    safeState.members.find((m) => m.id === currentUser.id) || null;
-
-  return NextResponse.json({
-    needsSetup: false,
-    className: store.className,
-    currentUser: safeUser,
-    data: safeState,
-  });
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const {action} = body;
-    const store = getClassStore();
+    const store = await getClassStore();
 
     // 1. First-time setup: create initial Ketua Kelas (pengurus)
     if (action === 'SETUP_FIRST_PENGURUS') {
@@ -228,7 +242,7 @@ export async function POST(req: NextRequest) {
       };
 
       store.members.push(newKetua);
-      saveClassStore(store);
+      await saveClassStore(store);
 
       const safeState = sanitizeClassState(store);
       const safeUser = safeState.members[0];
@@ -333,7 +347,7 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({
           data: sanitizeClassState(store),
           meta: {isNowCompleted, taskTitle: updatedTask.title},
@@ -418,7 +432,7 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -431,7 +445,7 @@ export async function POST(req: NextRequest) {
         }
         const {taskId} = body;
         store.tasks = store.tasks.filter((t) => t.id !== taskId);
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -479,7 +493,7 @@ export async function POST(req: NextRequest) {
           chatTarget: tgResult.targetLabel,
         });
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({
           data: sanitizeClassState(store),
           meta: {telegramStatus: tgResult.detail},
@@ -566,7 +580,7 @@ export async function POST(req: NextRequest) {
           createdAt: nowLabel,
         });
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -685,7 +699,7 @@ export async function POST(req: NextRequest) {
           replies: [],
         });
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -716,7 +730,7 @@ export async function POST(req: NextRequest) {
           createdAt: formatNowWib(),
         });
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -737,7 +751,7 @@ export async function POST(req: NextRequest) {
           post.upvotedByIds.push(actor.id);
         }
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -805,7 +819,7 @@ export async function POST(req: NextRequest) {
         };
 
         store.members.push(newMember);
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -836,7 +850,7 @@ export async function POST(req: NextRequest) {
           jabatan?.trim() ||
           (nextRole === 'pengurus' ? 'Pengurus Kelas' : 'Anggota Kelas');
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -855,7 +869,7 @@ export async function POST(req: NextRequest) {
           );
         }
         store.members = store.members.filter((m) => m.id !== memberId);
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -893,7 +907,7 @@ export async function POST(req: NextRequest) {
         };
 
         store.lecturers.push(newLecturer);
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -906,7 +920,7 @@ export async function POST(req: NextRequest) {
         }
         const {lecturerId} = body;
         store.lecturers = store.lecturers.filter((l) => l.id !== lecturerId);
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -950,7 +964,7 @@ export async function POST(req: NextRequest) {
         };
 
         store.schedules.push(newSchedule);
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -963,7 +977,7 @@ export async function POST(req: NextRequest) {
         }
         const {scheduleId} = body;
         store.schedules = store.schedules.filter((s) => s.id !== scheduleId);
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -1001,7 +1015,7 @@ export async function POST(req: NextRequest) {
           records: [],
         });
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -1021,7 +1035,7 @@ export async function POST(req: NextRequest) {
           );
         }
         session.isOpen = !session.isOpen;
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -1066,7 +1080,7 @@ export async function POST(req: NextRequest) {
           session.records.push(nextRecord);
         }
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -1116,7 +1130,7 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -1170,7 +1184,7 @@ export async function POST(req: NextRequest) {
               : store.telegramConfig.autoRemindHMinus1,
         };
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -1200,7 +1214,26 @@ export async function POST(req: NextRequest) {
           createdAt: formatNowWib(),
           read: false,
         });
-        saveClassStore(store);
+        await saveClassStore(store);
+
+        const dmToken = (
+          store.telegramConfig.botToken ||
+          process.env.TELEGRAM_BOT_TOKEN ||
+          ''
+        ).trim();
+        if (dmToken && receiver.telegramChatId) {
+          const preview =
+            content.trim().length > 180
+              ? `${content.trim().slice(0, 177)}...`
+              : content.trim();
+          await dispatchTelegramNotifications({
+            text: `💬 <b>Pesan Baru di JalurKelas (${store.className})</b>\nDari: <b>${actor.name}</b>\n\n"${preview}"`,
+            botToken: dmToken,
+            memberChatIds: [receiver.telegramChatId],
+            webUrl,
+          });
+        }
+
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -1221,7 +1254,7 @@ export async function POST(req: NextRequest) {
           }
         }
         if (changed) {
-          saveClassStore(store);
+          await saveClassStore(store);
         }
         return NextResponse.json({data: sanitizeClassState(store)});
       }
@@ -1295,7 +1328,7 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        saveClassStore(store);
+        await saveClassStore(store);
         const safeState = sanitizeClassState(store);
         const safeUser =
           safeState.members.find((m) => m.id === actor.id) || null;
@@ -1383,7 +1416,7 @@ export async function POST(req: NextRequest) {
           target.passwordHash = hashPassword(String(newPassword));
         }
 
-        saveClassStore(store);
+        await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
@@ -1437,10 +1470,15 @@ export async function POST(req: NextRequest) {
               .toLowerCase()
               .replace(/^@/, '');
 
-            // Match /start <NIM> or matching @username for private chats
+            // Match /start verify_<token>, /start <NIM>, or matching @username for private chats
             if (chat.type === 'private') {
-              const nimMatch = textStr.match(/^\/start\s+(\S+)/i);
-              const targetNim = nimMatch ? nimMatch[1].toLowerCase() : '';
+              const startMatch = textStr.match(/^\/start\s+(\S+)/i);
+              const startParam = startMatch ? startMatch[1] : '';
+              const verifiedMemberId = startParam
+                ? verifyTelegramVerifyCode(startParam)
+                : null;
+              const targetNim =
+                startParam && !verifiedMemberId ? startParam.toLowerCase() : '';
 
               for (const m of store.members) {
                 const mNim = m.nim.toLowerCase();
@@ -1448,6 +1486,7 @@ export async function POST(req: NextRequest) {
                   .toLowerCase()
                   .replace(/^@/, '');
                 if (
+                  (verifiedMemberId && m.id === verifiedMemberId) ||
                   (targetNim && mNim === targetNim) ||
                   (tgUsername && mUser && mUser === tgUsername)
                 ) {
@@ -1455,12 +1494,18 @@ export async function POST(req: NextRequest) {
                     m.telegramChatId = chatIdStr;
                     linkedCount += 1;
                   }
+                  if (
+                    tgUsername &&
+                    (!m.telegramUsername || m.telegramUsername === '-')
+                  ) {
+                    m.telegramUsername = `@${tgUsername}`;
+                  }
                 }
               }
             }
           }
 
-          saveClassStore(store);
+          await saveClassStore(store);
           const connectedTotal = store.members.filter(
             (m) => Boolean(m.telegramChatId)
           ).length;
@@ -1481,6 +1526,203 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      case 'GET_TELEGRAM_VERIFY_LINK': {
+        const requestedId =
+          canManageClass(actor.role) && body.memberId
+            ? String(body.memberId)
+            : actor.id;
+        const target = store.members.find((m) => m.id === requestedId);
+        if (!target) {
+          return NextResponse.json(
+            {error: 'Anggota tidak ditemukan.'},
+            {status: 404}
+          );
+        }
+        const botUsernameRaw = (store.telegramConfig.botUsername || '')
+          .trim()
+          .replace(/^@/, '');
+        const code = createTelegramVerifyCode(target.id);
+        const verifyUrl = botUsernameRaw
+          ? `https://t.me/${botUsernameRaw}?start=${code}`
+          : '';
+        const hasBotToken = Boolean(
+          (
+            store.telegramConfig.botToken ||
+            process.env.TELEGRAM_BOT_TOKEN ||
+            ''
+          ).trim()
+        );
+        return NextResponse.json({
+          verifyUrl,
+          botUsername: botUsernameRaw ? `@${botUsernameRaw}` : '',
+          code,
+          hasBotToken,
+          isConnected: Boolean(target.telegramChatId),
+          telegramChatId: target.telegramChatId || '',
+        });
+      }
+
+      case 'VERIFY_MY_TELEGRAM': {
+        const token = (
+          store.telegramConfig.botToken ||
+          process.env.TELEGRAM_BOT_TOKEN ||
+          ''
+        ).trim();
+        if (!token) {
+          return NextResponse.json(
+            {
+              error:
+                'Bot Token Telegram belum diatur oleh Pengurus di menu Broadcast Telegram.',
+            },
+            {status: 400}
+          );
+        }
+
+        // Reload fresh state in case webhook already updated it
+        if (actor.telegramChatId) {
+          return NextResponse.json({
+            verified: true,
+            telegramChatId: actor.telegramChatId,
+            data: sanitizeClassState(store),
+          });
+        }
+
+        try {
+          const tgRes = await fetch(
+            `https://api.telegram.org/bot${token}/getUpdates?limit=100`
+          );
+          const tgJson = await tgRes.json();
+          if (!tgRes.ok || !tgJson.ok || !Array.isArray(tgJson.result)) {
+            const desc = String(tgJson?.description || '');
+            if (desc.toLowerCase().includes('webhook')) {
+              return NextResponse.json(
+                {
+                  error:
+                    'Mode Webhook aktif. Cukup klik Start di Telegram lalu refresh halaman ini.',
+                },
+                {status: 400}
+              );
+            }
+            return NextResponse.json(
+              {error: desc || 'Gagal memeriksa update dari Telegram API.'},
+              {status: 400}
+            );
+          }
+
+          let matchedChatId = '';
+          let matchedUsername = '';
+          const actorNim = actor.nim.toLowerCase();
+          const actorUser = (actor.telegramUsername || '')
+            .toLowerCase()
+            .replace(/^@/, '');
+
+          for (const upd of tgJson.result) {
+            const msg = upd.message;
+            const chat = msg?.chat;
+            if (!chat?.id || chat.type !== 'private') continue;
+            const textStr = String(msg?.text || '').trim();
+            const startMatch = textStr.match(/^\/start\s+(\S+)/i);
+            const startParam = startMatch ? startMatch[1] : '';
+            const verifiedMemberId = startParam
+              ? verifyTelegramVerifyCode(startParam)
+              : null;
+            const tgUser = String(msg?.from?.username || '')
+              .toLowerCase()
+              .replace(/^@/, '');
+
+            if (
+              verifiedMemberId === actor.id ||
+              (startParam && startParam.toLowerCase() === actorNim) ||
+              (tgUser && actorUser && tgUser === actorUser)
+            ) {
+              matchedChatId = String(chat.id);
+              matchedUsername = tgUser ? `@${tgUser}` : '';
+            }
+          }
+
+          if (!matchedChatId) {
+            return NextResponse.json({
+              verified: false,
+              message:
+                'Belum ditemukan klik Start dari akun Anda. Pastikan Anda sudah membuka link bot lalu tekan tombol Start di Telegram.',
+            });
+          }
+
+          actor.telegramChatId = matchedChatId;
+          if (
+            matchedUsername &&
+            (!actor.telegramUsername || actor.telegramUsername === '-')
+          ) {
+            actor.telegramUsername = matchedUsername;
+          }
+          await saveClassStore(store);
+
+          await dispatchTelegramNotifications({
+            text: `✅ <b>Verifikasi Berhasil!</b>\n\nHalo <b>${actor.name}</b> (NIM: <code>${actor.nim}</code>), akun JalurKelas Anda berhasil terhubung. Mulai sekarang notifikasi tugas & pengingat kelas akan dikirim ke chat ini.`,
+            botToken: token,
+            memberChatIds: [matchedChatId],
+            webUrl,
+          });
+
+          return NextResponse.json({
+            verified: true,
+            telegramChatId: matchedChatId,
+            data: sanitizeClassState(store),
+          });
+        } catch {
+          return NextResponse.json(
+            {error: 'Gagal menghubungi api.telegram.org.'},
+            {status: 502}
+          );
+        }
+      }
+
+      case 'REGISTER_TELEGRAM_WEBHOOK': {
+        if (!canManageClass(actor.role)) {
+          return NextResponse.json(
+            {error: 'Hanya Pengurus yang dapat mengatur Webhook Telegram.'},
+            {status: 403}
+          );
+        }
+        const token = (
+          store.telegramConfig.botToken ||
+          process.env.TELEGRAM_BOT_TOKEN ||
+          ''
+        ).trim();
+        if (!token) {
+          return NextResponse.json(
+            {error: 'Bot Token Telegram belum dikonfigurasi.'},
+            {status: 400}
+          );
+        }
+        if (!webUrl.startsWith('https://')) {
+          return NextResponse.json(
+            {
+              error:
+                'Webhook Telegram wajib menggunakan domain HTTPS (saat sudah di-hosting di Vercel). Untuk localhost, gunakan tombol Cek Verifikasi.',
+            },
+            {status: 400}
+          );
+        }
+        const webhookUrl = `${webUrl.replace(/\/+$/, '')}/api/telegram-webhook`;
+        const tgRes = await fetch(
+          `https://api.telegram.org/bot${token}/setWebhook`,
+          {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({url: webhookUrl}),
+          }
+        );
+        const tgJson = await tgRes.json();
+        if (!tgRes.ok || !tgJson.ok) {
+          return NextResponse.json(
+            {error: tgJson?.description || 'Gagal mengaktifkan webhook Telegram.'},
+            {status: 400}
+          );
+        }
+        return NextResponse.json({ok: true, webhookUrl});
+      }
+
       default:
         return NextResponse.json(
           {error: `Action tidak dikenali: ${action}`},
@@ -1493,7 +1735,7 @@ export async function POST(req: NextRequest) {
         error:
           err instanceof Error
             ? err.message
-            : 'Terjadi kesalahan pada server KelasSync',
+            : 'Terjadi kesalahan pada server JalurKelas',
       },
       {status: 500}
     );

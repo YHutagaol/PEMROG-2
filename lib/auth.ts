@@ -81,6 +81,39 @@ export function verifySessionToken(token?: string | null): string | null {
   }
 }
 
+export function createTelegramVerifyCode(memberId: string): string {
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`tg-verify:${memberId}`)
+    .digest('hex')
+    .slice(0, 10);
+  return `verify_${memberId}_${sig}`;
+}
+
+export function verifyTelegramVerifyCode(code: string): string | null {
+  const trimmed = code.trim();
+  if (!trimmed.startsWith('verify_')) return null;
+  const rest = trimmed.slice('verify_'.length);
+  const lastUnderscore = rest.lastIndexOf('_');
+  if (lastUnderscore <= 0) return null;
+
+  const memberId = rest.slice(0, lastUnderscore);
+  const sig = rest.slice(lastUnderscore + 1);
+  if (!memberId || sig.length !== 10) return null;
+
+  const expected = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`tg-verify:${memberId}`)
+    .digest('hex')
+    .slice(0, 10);
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expected);
+  if (sigBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+  return memberId;
+}
+
 export function sanitizeClassState(state: ClassStateData): ClassStateData {
   return {
     ...state,

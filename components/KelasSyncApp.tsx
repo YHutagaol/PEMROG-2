@@ -136,7 +136,7 @@ export function KelasSyncApp() {
   if (authLoading) {
     return (
       <div className="min-h-screen bg-[#f6f7fb] flex items-center justify-center text-xs font-medium text-[#555555]">
-        Memuat Portal Kelas 07TPLP017...
+        Memuat JalurKelas ({classState.className || '07TPLP017'})...
       </div>
     );
   }
@@ -429,7 +429,7 @@ export function KelasSyncApp() {
             }}
             className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
           >
-            Kelas {classState.className}
+            JalurKelas · {classState.className}
           </a>
           <button
             type="button"
@@ -1217,7 +1217,7 @@ export function KelasSyncApp() {
       {/* Minimal Footer */}
       <footer className="bg-white border-t border-slate-200 py-3.5 px-6 mt-10">
         <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
-          <span>KelasSync {classState.className} · Portal Manajemen Kelas</span>
+          <span>JalurKelas · Kelas {classState.className} — Satu Jalur Informasi & Diskusi Kelas</span>
           <span>
             Login sebagai: {activeMember.name} ({activeMember.nim})
           </span>

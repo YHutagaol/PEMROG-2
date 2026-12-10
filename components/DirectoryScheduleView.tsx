@@ -171,6 +171,8 @@ export function DirectoryScheduleView({
     setMNim('');
     setMName('');
     setMPassword('');
+    setMRole('anggota');
+    setMJabatan('Anggota Kelas');
     setMTelegram('');
     setMTelegramChatId('');
     setMEmail('');
@@ -639,56 +641,66 @@ export function DirectoryScheduleView({
                   placeholder="NIM (240101013)"
                   className="px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
                 />
-                <select
-                  aria-label="Peran Sistem"
-                  value={mRole}
-                  onChange={(e) => {
-                    const val = e.target.value as RoleType;
-                    setMRole(val);
-                    setMJabatan(
-                      val === 'pengurus' ? 'Pengurus Kelas' : 'Anggota Kelas'
-                    );
-                  }}
-                  className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                  <select
+                    aria-label="Peran Sistem"
+                    value={mRole}
+                    onChange={(e) => {
+                      const val = e.target.value as RoleType;
+                      setMRole(val);
+                      setMJabatan(
+                        val === 'pengurus' ? 'Wakil Ketua Kelas' : 'Anggota Kelas'
+                      );
+                    }}
+                    className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                  >
+                    <option value="anggota">Anggota Kelas</option>
+                    <option value="pengurus">Pengurus Kelas</option>
+                  </select>
+                </div>
+                <input
+                  type="text"
+                  aria-label="Nama Lengkap Mahasiswa"
+                  value={mName}
+                  onChange={(e) => setMName(e.target.value)}
+                  placeholder="Nama Lengkap Mahasiswa *"
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md"
+                />
+                <input
+                  type="password"
+                  aria-label="Password Login Mahasiswa"
+                  value={mPassword}
+                  onChange={(e) => setMPassword(e.target.value)}
+                  placeholder="Password Login (min. 4 karakter) *"
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md"
+                />
+                <div
+                  className={
+                    mRole === 'pengurus' ? 'grid grid-cols-2 gap-3' : ''
+                  }
                 >
-                  <option value="anggota">Anggota (Mahasiswa)</option>
-                  <option value="pengurus">Pengurus Kelas</option>
-                </select>
-              </div>
-              <input
-                type="text"
-                aria-label="Nama Lengkap Mahasiswa"
-                value={mName}
-                onChange={(e) => setMName(e.target.value)}
-                placeholder="Nama Lengkap Mahasiswa *"
-                className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md"
-              />
-              <input
-                type="password"
-                aria-label="Password Login Mahasiswa"
-                value={mPassword}
-                onChange={(e) => setMPassword(e.target.value)}
-                placeholder="Password Login (min. 4 karakter) *"
-                className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md"
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  aria-label="Jabatan di Kelas"
-                  value={mJabatan}
-                  onChange={(e) => setMJabatan(e.target.value)}
-                  placeholder="Jabatan"
-                  className="px-3 py-1.5 text-xs border border-slate-300 rounded-md"
-                />
-                <input
-                  type="text"
-                  aria-label="Username Telegram"
-                  value={mTelegram}
-                  onChange={(e) => setMTelegram(e.target.value)}
-                  placeholder="@username_tg"
-                  className="px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
-                />
-              </div>
+                  {mRole === 'pengurus' && (
+                    <select
+                      aria-label="Jabatan Pengurus"
+                      value={mJabatan}
+                      onChange={(e) => setMJabatan(e.target.value)}
+                      className="px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    >
+                      <option value="Wakil Ketua Kelas">
+                        Wakil Ketua Kelas
+                      </option>
+                      <option value="Bendahara">Bendahara</option>
+                      <option value="Sekretaris">Sekretaris</option>
+                    </select>
+                  )}
+                  <input
+                    type="text"
+                    aria-label="Username Telegram"
+                    value={mTelegram}
+                    onChange={(e) => setMTelegram(e.target.value)}
+                    placeholder="@username_tg"
+                    className="w-full px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+                  />
+                </div>
               <input
                 type="text"
                 aria-label="Chat ID Telegram"
@@ -778,11 +790,24 @@ export function DirectoryScheduleView({
                   <select
                     value={eRole}
                     disabled={editingMember.id === activeMember.id}
-                    onChange={(e) => setERole(e.target.value as RoleType)}
+                    onChange={(e) => {
+                      const val = e.target.value as RoleType;
+                      setERole(val);
+                      setEJabatan(
+                        val === 'pengurus'
+                          ? eJabatan === 'Ketua Kelas' ||
+                            eJabatan === 'Wakil Ketua Kelas' ||
+                            eJabatan === 'Bendahara' ||
+                            eJabatan === 'Sekretaris'
+                            ? eJabatan
+                            : 'Wakil Ketua Kelas'
+                          : 'Anggota Kelas'
+                      );
+                    }}
                     className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white disabled:bg-slate-100"
                   >
-                    <option value="anggota">Anggota</option>
-                    <option value="pengurus">Pengurus</option>
+                    <option value="anggota">Anggota Kelas</option>
+                    <option value="pengurus">Pengurus Kelas</option>
                   </select>
                 </div>
               </div>
@@ -797,18 +822,32 @@ export function DirectoryScheduleView({
                   className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Jabatan
-                  </label>
-                  <input
-                    type="text"
-                    value={eJabatan}
-                    onChange={(e) => setEJabatan(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md"
-                  />
-                </div>
+              <div
+                className={
+                  eRole === 'pengurus' ? 'grid grid-cols-2 gap-3' : ''
+                }
+              >
+                {eRole === 'pengurus' && (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Jabatan Pengurus
+                    </label>
+                    <select
+                      value={eJabatan}
+                      onChange={(e) => setEJabatan(e.target.value)}
+                      className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    >
+                      {editingMember.jabatan === 'Ketua Kelas' && (
+                        <option value="Ketua Kelas">Ketua Kelas</option>
+                      )}
+                      <option value="Wakil Ketua Kelas">
+                        Wakil Ketua Kelas
+                      </option>
+                      <option value="Bendahara">Bendahara</option>
+                      <option value="Sekretaris">Sekretaris</option>
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     @Username Telegram
