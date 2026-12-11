@@ -5,12 +5,12 @@ import {
   User,
   UserCheck,
   ShieldCheck,
-  GraduationCap,
   AlertCircle,
   Eye,
   EyeOff,
 } from 'lucide-react';
 import type {ClassStateData, ClassMember} from '@/lib/types';
+import {usePageTransition} from './TransitionProvider';
 
 interface LoginViewProps {
   classNameLabel: string;
@@ -40,6 +40,130 @@ export function LoginView({
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [helpInfo, setHelpInfo] = useState('');
+  const {triggerTransition} = usePageTransition();
+
+  // Lupa Password via OTP Telegram state
+  const [forgotStep, setForgotStep] = useState<
+    'idle' | 'request' | 'verify' | 'new_password'
+  >('idle');
+  const [forgotNim, setForgotNim] = useState('');
+  const [otpInput, setOtpInput] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+
+  const handleRequestOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!forgotNim.trim()) {
+      setError('Masukkan NIM Anda terlebih dahulu.');
+      return;
+    }
+    setError('');
+    setHelpInfo('');
+    setForgotBusy(true);
+    try {
+      const res = await fetch('/api/class-data', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          action: 'REQUEST_PASSWORD_OTP',
+          nim: forgotNim.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json?.error || 'Gagal mengirim kode OTP.');
+        return;
+      }
+      setChallengeToken(json.challengeToken || '');
+      setForgotStep('verify');
+      setHelpInfo(
+        `Kode OTP 6 digit telah dikirim ke Telegram (${json.memberName || forgotNim}). Berlaku 5 menit.`
+      );
+    } catch {
+      setError('Gagal terhubung ke server.');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (otpInput.length !== 6) {
+      setError('Masukkan 6 digit kode OTP dari Telegram.');
+      return;
+    }
+    setError('');
+    setForgotBusy(true);
+    try {
+      const res = await fetch('/api/class-data', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          action: 'VERIFY_PASSWORD_OTP',
+          challengeToken,
+          otp: otpInput,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.verified || !json?.resetToken) {
+        setError(json?.error || 'Kode OTP salah atau kedaluwarsa.');
+        return;
+      }
+      setResetToken(json.resetToken);
+      setForgotStep('new_password');
+      setHelpInfo('OTP terverifikasi! Silakan buat password baru Anda.');
+    } catch {
+      setError('Gagal terhubung ke server.');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPass.length < 4) {
+      setError('Password baru minimal 4 karakter.');
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setError('Konfirmasi password baru tidak cocok.');
+      return;
+    }
+    setError('');
+    setForgotBusy(true);
+    try {
+      const res = await fetch('/api/class-data', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          action: 'RESET_PASSWORD_WITH_OTP',
+          resetToken,
+          newPassword: newPass,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json?.error || 'Gagal menyimpan password baru.');
+        return;
+      }
+      setNim(forgotNim);
+      setPassword('');
+      setForgotStep('idle');
+      setOtpInput('');
+      setNewPass('');
+      setConfirmPass('');
+      setHelpInfo(
+        'Password berhasil diperbarui! Silakan login menggunakan password baru Anda.'
+      );
+    } catch {
+      setError('Gagal terhubung ke server.');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,7 +188,10 @@ export function LoginView({
         setError(json?.error || 'Gagal login. Periksa NIM dan Password Anda.');
         return;
       }
-      onAuthSuccess({currentUser: json.currentUser, data: json.data});
+      triggerTransition({
+        onMidpoint: () =>
+          onAuthSuccess({currentUser: json.currentUser, data: json.data}),
+      });
     } catch {
       setError('Gagal terhubung ke server.');
     } finally {
@@ -78,6 +205,13 @@ export function LoginView({
       setError(
         'NIM, Nama Lengkap, dan Password (minimal 4 karakter) wajib diisi.'
       );
+      return;
+    }
+    if (
+      telegramUsername.trim() &&
+      !telegramUsername.trim().startsWith('@')
+    ) {
+      setError('Username Telegram wajib diawali @ (contoh: @username).');
       return;
     }
     setError('');
@@ -101,7 +235,10 @@ export function LoginView({
         setError(json?.error || 'Gagal membuat akun pengurus pertama.');
         return;
       }
-      onAuthSuccess({currentUser: json.currentUser, data: json.data});
+      triggerTransition({
+        onMidpoint: () =>
+          onAuthSuccess({currentUser: json.currentUser, data: json.data}),
+      });
     } catch {
       setError('Gagal terhubung ke server.');
     } finally {
@@ -134,9 +271,11 @@ export function LoginView({
 
       {/* Top-Left Brand Logo matching reference */}
       <div className="absolute top-6 left-6 sm:top-8 sm:left-10 z-20 flex items-center gap-2.5 text-white drop-shadow-sm">
-        <div className="w-9 h-9 rounded-xl bg-white/25 border border-white/50 backdrop-blur-md flex items-center justify-center">
-          <GraduationCap className="w-5 h-5 text-white" />
-        </div>
+        <img
+          src="/LOGO_JK_WHITE.png"
+          alt="Logo JalurKelas"
+          className="w-10 h-10 object-contain shrink-0 drop-shadow-sm"
+        />
         <span
           className="text-base sm:text-lg font-bold tracking-wide"
           style={{fontFamily: 'var(--font-display), sans-serif'}}
@@ -212,8 +351,9 @@ export function LoginView({
 
               <input
                 type="text"
+                inputMode="numeric"
                 value={nim}
-                onChange={(e) => setNim(e.target.value)}
+                onChange={(e) => setNim(e.target.value.replace(/\D/g, ''))}
                 placeholder="NIM * (contoh: 211011400001)"
                 className="w-full h-11 rounded-full border border-white/85 bg-white/80 backdrop-blur-sm px-5 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-sky-400 focus:ring-4 focus:ring-sky-300/25 transition"
               />
@@ -221,7 +361,9 @@ export function LoginView({
               <input
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) =>
+                  setName(e.target.value.replace(/[^a-zA-Z\s]/g, ''))
+                }
                 placeholder="Nama Lengkap *"
                 className="w-full h-11 rounded-full border border-white/85 bg-white/80 backdrop-blur-sm px-5 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-sky-400 focus:ring-4 focus:ring-sky-300/25 transition"
               />
@@ -237,7 +379,9 @@ export function LoginView({
                 <input
                   type="text"
                   value={telegramUsername}
-                  onChange={(e) => setTelegramUsername(e.target.value)}
+                  onChange={(e) =>
+                    setTelegramUsername(e.target.value.replace(/\s+/g, ''))
+                  }
                   placeholder="@telegram"
                   className="w-full h-11 rounded-full border border-white/85 bg-white/80 backdrop-blur-sm px-4 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-sky-400 focus:ring-4 focus:ring-sky-300/25 transition"
                 />
@@ -290,13 +434,126 @@ export function LoginView({
                 </button>
               </div>
             </form>
+          ) : forgotStep !== 'idle' ? (
+            <div className="space-y-4">
+              {forgotStep === 'request' && (
+                <form onSubmit={handleRequestOtp} className="space-y-4">
+                  <div className="text-xs text-slate-600 text-center">
+                    Masukkan NIM Anda untuk menerima kode OTP 6 digit melalui
+                    Bot Telegram.
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={forgotNim}
+                      onChange={(e) =>
+                        setForgotNim(e.target.value.replace(/\D/g, ''))
+                      }
+                      placeholder="Masukkan NIM Anda"
+                      className="w-full h-11 rounded-full border border-white/85 bg-white/80 backdrop-blur-sm pl-5 pr-11 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-sky-400 focus:ring-4 focus:ring-sky-300/25 transition"
+                    />
+                    <User className="w-4 h-4 text-slate-500 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                  <div className="flex justify-center">
+                    <button
+                      type="submit"
+                      disabled={forgotBusy}
+                      className="min-w-[200px] px-8 h-11 inline-flex items-center justify-center rounded-full border border-white/60 text-white font-semibold text-xs tracking-wider uppercase shadow-[0_10px_25px_-5px_rgba(56,189,248,0.55)] hover:brightness-105 transition-all disabled:opacity-60 cursor-pointer"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, #3B82F6 0%, #38BDF8 100%)',
+                      }}
+                    >
+                      {forgotBusy ? 'Mengirim OTP...' : 'Kirim Kode OTP'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {forgotStep === 'verify' && (
+                <form onSubmit={handleVerifyOtp} className="space-y-4">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpInput}
+                    onChange={(e) =>
+                      setOtpInput(e.target.value.replace(/\D/g, ''))
+                    }
+                    placeholder="Masukkan 6 digit kode OTP"
+                    className="w-full h-11 rounded-full border border-white/85 bg-white/80 backdrop-blur-sm px-5 text-center font-mono tracking-[0.35em] text-base font-bold text-slate-800 placeholder:tracking-normal placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-sky-400 focus:ring-4 focus:ring-sky-300/25 transition"
+                  />
+                  <div className="flex justify-center">
+                    <button
+                      type="submit"
+                      disabled={forgotBusy}
+                      className="min-w-[200px] px-8 h-11 inline-flex items-center justify-center rounded-full border border-white/60 text-white font-semibold text-xs tracking-wider uppercase shadow-[0_10px_25px_-5px_rgba(56,189,248,0.55)] hover:brightness-105 transition-all disabled:opacity-60 cursor-pointer"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, #3B82F6 0%, #38BDF8 100%)',
+                      }}
+                    >
+                      {forgotBusy ? 'Memverifikasi...' : 'Verifikasi OTP'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {forgotStep === 'new_password' && (
+                <form onSubmit={handleResetPassword} className="space-y-4">
+                  <input
+                    type="password"
+                    value={newPass}
+                    onChange={(e) => setNewPass(e.target.value)}
+                    placeholder="Password Baru (min. 4 karakter)"
+                    className="w-full h-11 rounded-full border border-white/85 bg-white/80 backdrop-blur-sm px-5 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-sky-400 focus:ring-4 focus:ring-sky-300/25 transition"
+                  />
+                  <input
+                    type="password"
+                    value={confirmPass}
+                    onChange={(e) => setConfirmPass(e.target.value)}
+                    placeholder="Ulangi Password Baru"
+                    className="w-full h-11 rounded-full border border-white/85 bg-white/80 backdrop-blur-sm px-5 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-sky-400 focus:ring-4 focus:ring-sky-300/25 transition"
+                  />
+                  <div className="flex justify-center">
+                    <button
+                      type="submit"
+                      disabled={forgotBusy}
+                      className="min-w-[200px] px-8 h-11 inline-flex items-center justify-center rounded-full border border-white/60 text-white font-semibold text-xs tracking-wider uppercase shadow-[0_10px_25px_-5px_rgba(56,189,248,0.55)] hover:brightness-105 transition-all disabled:opacity-60 cursor-pointer"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, #3B82F6 0%, #38BDF8 100%)',
+                      }}
+                    >
+                      {forgotBusy ? 'Menyimpan...' : 'Simpan Password Baru'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotStep('idle');
+                    setError('');
+                    setHelpInfo('');
+                  }}
+                  className="text-xs font-semibold text-slate-700 hover:text-sky-700 transition-colors cursor-pointer"
+                >
+                  ← Kembali ke Login
+                </button>
+              </div>
+            </div>
           ) : (
             <form onSubmit={handleLogin} className="space-y-4">
               <div className="relative">
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={nim}
-                  onChange={(e) => setNim(e.target.value)}
+                  onChange={(e) => setNim(e.target.value.replace(/\D/g, ''))}
                   placeholder="NIM Mahasiswa"
                   autoComplete="username"
                   className="w-full h-11 rounded-full border border-white/85 bg-white/80 backdrop-blur-sm pl-5 pr-11 text-sm text-slate-800 placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-sky-400 focus:ring-4 focus:ring-sky-300/25 transition"
@@ -342,13 +599,12 @@ export function LoginView({
 
                 <button
                   type="button"
-                  onClick={() =>
-                    setHelpInfo((prev) =>
-                      prev
-                        ? ''
-                        : 'Lupa password? Hubungi Ketua Kelas atau Pengurus untuk mereset password NIM Anda.'
-                    )
-                  }
+                  onClick={() => {
+                    setError('');
+                    setHelpInfo('');
+                    setForgotNim(nim);
+                    setForgotStep('request');
+                  }}
                   className="font-medium text-slate-700 hover:text-sky-700 transition-colors cursor-pointer"
                 >
                   Lupa password?

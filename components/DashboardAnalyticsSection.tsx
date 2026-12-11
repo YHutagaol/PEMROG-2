@@ -14,7 +14,7 @@ import {
   Database,
   Home,
 } from 'lucide-react';
-import { calculateTaskProgress, getMemberAvatarUrl } from '@/lib/class-logic';
+import { calculateTaskProgress, canManageClass, getMemberAvatarUrl } from '@/lib/class-logic';
 import type {
   AttendanceSession,
   BroadcastMessage,
@@ -58,6 +58,7 @@ export function DashboardAnalyticsSection({
   const [campaignTab, setCampaignTab] = useState<
     'ringkasan' | 'jadwal' | 'presensi' | 'bot_log'
   >('ringkasan');
+  const isManager = canManageClass(activeMember.role);
 
   const totalMembers = members.length || 1;
   const totalTasks = tasks.length;
@@ -606,7 +607,7 @@ export function DashboardAnalyticsSection({
         <div className="px-5 pt-4 pb-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-[#29344a]">
-              Monitoring Akademik & Rekapitulasi Kelas TI-4A
+              Monitoring Akademik & Rekapitulasi Kelas
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               Tabel pemantauan progres mata kuliah, jadwal perkuliahan,
@@ -659,19 +660,21 @@ export function DashboardAnalyticsSection({
               <Shield className="w-3.5 h-3.5" />
               Rekap Presensi
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={campaignTab === 'bot_log'}
-              onClick={() => setCampaignTab('bot_log')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-sm transition-colors cursor-pointer ${campaignTab === 'bot_log'
-                  ? 'bg-[#4099ff] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-                }`}
-            >
-              <Database className="w-3.5 h-3.5" />
-              Log Bot Telegram
-            </button>
+            {isManager && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={campaignTab === 'bot_log'}
+                onClick={() => setCampaignTab('bot_log')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-sm transition-colors cursor-pointer ${campaignTab === 'bot_log'
+                    ? 'bg-[#4099ff] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                  }`}
+              >
+                <Database className="w-3.5 h-3.5" />
+                Log Bot Telegram
+              </button>
+            )}
           </div>
         </div>
 
@@ -867,7 +870,7 @@ export function DashboardAnalyticsSection({
             </table>
           )}
 
-          {campaignTab === 'bot_log' && (
+          {isManager && campaignTab === 'bot_log' && (
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-[#f6f7fb] text-[11px] font-semibold text-slate-500">

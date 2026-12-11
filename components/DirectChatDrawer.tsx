@@ -1,6 +1,7 @@
 'use client';
 
 import React, {useState} from 'react';
+import {AnimatePresence, motion} from 'motion/react';
 import {
   X,
   Search,
@@ -34,8 +35,6 @@ export function DirectChatDrawer({
   const [selectedPeerId, setSelectedPeerId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-
-  if (!isOpen) return null;
 
   const otherMembers = members.filter((m) => m.id !== activeMember.id);
   const filteredMembers = otherMembers.filter(
@@ -73,18 +72,28 @@ export function DirectChatDrawer({
   };
 
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        onClick={onClose}
-        className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-[1px]"
-      />
+    <AnimatePresence>
+      {isOpen && (
+        <>
+          {/* Backdrop */}
+          <motion.div
+            initial={{opacity: 0}}
+            animate={{opacity: 1}}
+            exit={{opacity: 0}}
+            transition={{duration: 0.2}}
+            onClick={onClose}
+            className="fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-[1px]"
+          />
 
-      {/* Right-Side Drawer (Image 3 style) */}
-      <aside
-        aria-label="Chat Japri Anggota & Pengurus"
-        className="fixed top-0 right-0 z-50 h-full w-full max-w-xs sm:w-80 bg-white shadow-2xl border-l border-slate-200 flex flex-col"
-      >
+          {/* Right-Side Drawer */}
+          <motion.aside
+            aria-label="Chat Japri Anggota & Pengurus"
+            initial={{x: '100%'}}
+            animate={{x: 0}}
+            exit={{x: '100%'}}
+            transition={{duration: 0.28, ease: [0.22, 1, 0.36, 1]}}
+            className="fixed top-0 right-0 z-50 h-full w-full max-w-xs sm:w-80 bg-white shadow-2xl border-l border-slate-200 flex flex-col"
+          >
         {!selectedPeer ? (
           <>
             {/* Search & Close Header */}
@@ -276,7 +285,9 @@ export function DirectChatDrawer({
             </form>
           </>
         )}
-      </aside>
-    </>
+          </motion.aside>
+        </>
+      )}
+    </AnimatePresence>
   );
 }

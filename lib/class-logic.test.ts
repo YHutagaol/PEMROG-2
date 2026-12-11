@@ -141,7 +141,7 @@ test('formatTelegramBroadcastMessage sends short notification with web link', ()
 });
 
 test('getMemberAvatarUrl maps member IDs deterministically to avatars', () => {
-  assert.equal(getMemberAvatarUrl('m1'), '/assets/aistudio/avatar-1_2c5064ae.jpg');
-  assert.equal(getMemberAvatarUrl('m2'), '/assets/aistudio/avatar-2_d986a42b.jpg');
-  assert.ok(getMemberAvatarUrl('Anes Hutagaol').startsWith('/assets/aistudio/avatar-'));
+  assert.equal(getMemberAvatarUrl('m1'), '/assets/avatar-1_2c5064ae.jpg');
+  assert.equal(getMemberAvatarUrl('m2'), '/assets/avatar-2_d986a42b.jpg');
+  assert.ok(getMemberAvatarUrl('Anes Hutagaol').startsWith('/assets/avatar-'));
 });

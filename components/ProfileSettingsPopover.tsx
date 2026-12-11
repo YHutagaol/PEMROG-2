@@ -155,6 +155,14 @@ export function ProfileSettingsPopover({
       setError('Password baru minimal 4 karakter.');
       return;
     }
+    if (
+      isPengurus &&
+      telegramUsername.trim() &&
+      !telegramUsername.trim().startsWith('@')
+    ) {
+      setError('Username Telegram wajib diawali @ (contoh: @username).');
+      return;
+    }
     setError('');
     setSaving(true);
     try {
@@ -179,18 +187,18 @@ export function ProfileSettingsPopover({
   const previewAvatar = getMemberAvatarUrl(member.id, avatarUrl);
 
   return (
-    <div className="space-y-3">
-      {/* Header Card */}
-      <div className="pc-card overflow-hidden">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-slate-900">
+      {/* Header & Pengaturan Profil Card */}
+      <div className="lg:col-span-7 pc-card overflow-hidden">
         <div
           style={{background: headerGradientCss}}
-          className="p-4 text-white flex items-center gap-3"
+          className="p-5 text-white flex items-center gap-3.5"
         >
           <img
             src={previewAvatar}
             alt={member.name}
             referrerPolicy="no-referrer"
-            className="w-12 h-12 rounded-full object-cover border-2 border-white/90 shrink-0"
+            className="w-14 h-14 rounded-full object-cover border-2 border-white/90 shrink-0"
           />
           <div className="min-w-0">
             <div className="text-[11px] text-white/85 font-medium truncate">
@@ -206,7 +214,7 @@ export function ProfileSettingsPopover({
         </div>
 
         {/* Pengaturan Profil Form */}
-        <form onSubmit={handleSubmit} className="p-3.5 space-y-2.5">
+        <form onSubmit={handleSubmit} className="p-5 space-y-3.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[#29344a] flex items-center gap-1.5">
               {isPengurus ? (
@@ -285,8 +293,10 @@ export function ProfileSettingsPopover({
             <input
               type="text"
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
+              onChange={(e) =>
+                setName(e.target.value.replace(/[^a-zA-Z\s]/g, ''))
+              }
+              className="w-full px-2.5 py-1.5 text-xs text-slate-900 bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
             />
           </div>
 
@@ -298,9 +308,10 @@ export function ProfileSettingsPopover({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={nim}
-                  onChange={(e) => setNim(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
+                  onChange={(e) => setNim(e.target.value.replace(/\D/g, ''))}
+                  className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
                 />
               </div>
 
@@ -314,7 +325,7 @@ export function ProfileSettingsPopover({
                     value={telegramChatId}
                     onChange={(e) => setTelegramChatId(e.target.value)}
                     placeholder="5001418086"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
                   />
                 </div>
                 <div>
@@ -324,9 +335,11 @@ export function ProfileSettingsPopover({
                   <input
                     type="text"
                     value={telegramUsername}
-                    onChange={(e) => setTelegramUsername(e.target.value)}
+                    onChange={(e) =>
+                      setTelegramUsername(e.target.value.replace(/\s+/g, ''))
+                    }
                     placeholder="@username"
-                    className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
                   />
                 </div>
               </div>
@@ -355,7 +368,7 @@ export function ProfileSettingsPopover({
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="Kosongkan jika tidak diubah"
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
+              className="w-full px-2.5 py-1.5 text-xs text-slate-900 bg-white placeholder:text-slate-400 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
             />
           </div>
 
@@ -370,8 +383,10 @@ export function ProfileSettingsPopover({
         </form>
       </div>
 
+      {/* Right Column: Verifikasi Bot Telegram + Tema & Logout */}
+      <div className="lg:col-span-5 space-y-4">
       {/* Verifikasi Bot Telegram Card */}
-      <div className="pc-card p-3 space-y-2">
+      <div className="pc-card p-5 space-y-3">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#29344a]">
             <Send className="w-3.5 h-3.5 text-[#0088cc]" />
@@ -427,7 +442,7 @@ export function ProfileSettingsPopover({
       </div>
 
       {/* Theme & Logout Card */}
-      <div className="pc-card p-3 space-y-2.5">
+      <div className="pc-card p-5 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             {GRADIENT_ABLE_HEADER_PRESETS.map((preset) => (
@@ -457,6 +472,7 @@ export function ProfileSettingsPopover({
           <LogOut className="w-3.5 h-3.5" />
           Keluar
         </button>
+      </div>
       </div>
     </div>
   );

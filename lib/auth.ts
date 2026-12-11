@@ -114,6 +114,104 @@ export function verifyTelegramVerifyCode(code: string): string | null {
   return memberId;
 }
 
+export function createPasswordOtpToken(memberId: string, otp: string): string {
+  const exp = Date.now() + 5 * 60 * 1000; // 5 menit
+  const payload = Buffer.from(
+    JSON.stringify({memberId, otp, exp}),
+    'utf-8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`otp:${payload}`)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifyPasswordOtpToken(
+  token: string,
+  otpInput: string
+): string | null {
+  if (!token || !token.includes('.')) return null;
+  const [payload, sig] = token.split('.');
+  if (!payload || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`otp:${payload}`)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf-8')
+    ) as {memberId?: string; otp?: string; exp?: number};
+    if (
+      !parsed.memberId ||
+      !parsed.otp ||
+      typeof parsed.exp !== 'number' ||
+      Date.now() > parsed.exp
+    ) {
+      return null;
+    }
+    const otpBuf = Buffer.from(String(otpInput).trim());
+    const storedOtpBuf = Buffer.from(parsed.otp);
+    if (otpBuf.length !== storedOtpBuf.length) return null;
+    if (!crypto.timingSafeEqual(otpBuf, storedOtpBuf)) return null;
+    return parsed.memberId;
+  } catch {
+    return null;
+  }
+}
+
+export function createPasswordResetToken(memberId: string): string {
+  const exp = Date.now() + 10 * 60 * 1000; // 10 menit
+  const payload = Buffer.from(
+    JSON.stringify({memberId, exp}),
+    'utf-8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`reset:${payload}`)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifyPasswordResetToken(token: string): string | null {
+  if (!token || !token.includes('.')) return null;
+  const [payload, sig] = token.split('.');
+  if (!payload || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`reset:${payload}`)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf-8')
+    ) as {memberId?: string; exp?: number};
+    if (
+      !parsed.memberId ||
+      typeof parsed.exp !== 'number' ||
+      Date.now() > parsed.exp
+    ) {
+      return null;
+    }
+    return parsed.memberId;
+  } catch {
+    return null;
+  }
+}
+
 export function sanitizeClassState(state: ClassStateData): ClassStateData {
   return {
     ...state,

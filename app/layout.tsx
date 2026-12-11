@@ -1,5 +1,7 @@
 import type {Metadata} from 'next';
 import {Plus_Jakarta_Sans, DM_Sans, JetBrains_Mono} from 'next/font/google';
+import {TransitionProvider} from '@/components/TransitionProvider';
+import {SmoothScrollProvider} from '@/components/SmoothScrollProvider';
 import './globals.css'; // Global styles
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -24,6 +26,11 @@ export const metadata: Metadata = {
   title: 'JalurKelas — Satu Wadah Informasi, Tugas & Diskusi Kelas',
   description:
     'JalurKelas adalah platform manajemen akademik terpadu untuk ketua kelas dan mahasiswa: kelola tugas mingguan, checklist penyelesaian mandiri, forum diskusi tugas, jadwal & absensi kuliah, generator kelompok, serta broadcast notifikasi Telegram.',
+  icons: {
+    icon: '/LOGO_JK_WHITE.png',
+    shortcut: '/LOGO_JK_WHITE.png',
+    apple: '/LOGO_JK_WHITE.png',
+  },
   openGraph: {
     title: 'JalurKelas — Satu Wadah Informasi, Tugas & Diskusi Kelas',
     description:
@@ -48,7 +55,9 @@ export default function RootLayout({children}: {children: React.ReactNode}) {
         suppressHydrationWarning
         className="bg-slate-50 text-slate-900 antialiased font-sans selection:bg-indigo-600 selection:text-white"
       >
-        {children}
+        <SmoothScrollProvider>
+          <TransitionProvider>{children}</TransitionProvider>
+        </SmoothScrollProvider>
       </body>
     </html>
   );

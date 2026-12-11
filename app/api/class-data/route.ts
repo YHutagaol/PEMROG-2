@@ -1,12 +1,17 @@
+import crypto from 'node:crypto';
 import {NextRequest, NextResponse} from 'next/server';
 import {getClassStore, saveClassStore} from '@/lib/server-store';
 import {
   SESSION_COOKIE_NAME,
+  createPasswordOtpToken,
+  createPasswordResetToken,
   createSessionToken,
   createTelegramVerifyCode,
   hashPassword,
   sanitizeClassState,
   verifyPassword,
+  verifyPasswordOtpToken,
+  verifyPasswordResetToken,
   verifySessionToken,
   verifyTelegramVerifyCode,
 } from '@/lib/auth';
@@ -15,7 +20,9 @@ import {
   toggleTaskMemberCompletion,
   formatTelegramTaskReminder,
   formatTelegramBroadcastMessage,
+  resolvePengurusJabatan,
 } from '@/lib/class-logic';
+import {processSmartTaskReminders} from '@/lib/task-reminders';
 import type {
   AttendanceStatus,
   BroadcastCategory,
@@ -164,6 +171,13 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // Jalankan pengecekan otomatis H-2 & pengingat harian saat portal dimuat
+    const webUrl = resolveWebUrl(req, store.telegramConfig.webAppUrl);
+    const reminderResult = await processSmartTaskReminders(store, webUrl);
+    if (reminderResult.updated) {
+      await saveClassStore(store);
+    }
+
     const safeState = sanitizeClassState(store);
     const safeUser =
       safeState.members.find((m) => m.id === currentUser.id) || null;
@@ -292,6 +306,116 @@ export async function POST(req: NextRequest) {
       return res;
     }
 
+    // 4. Lupa Password via OTP Telegram (Step 1: Request OTP)
+    if (action === 'REQUEST_PASSWORD_OTP') {
+      const nimClean = String(body.nim || '').replace(/\D/g, '');
+      if (!nimClean) {
+        return NextResponse.json(
+          {error: 'Masukkan NIM Anda terlebih dahulu.'},
+          {status: 400}
+        );
+      }
+      const member = store.members.find((m) => m.nim === nimClean);
+      if (!member) {
+        return NextResponse.json(
+          {error: 'NIM tidak ditemukan di database kelas.'},
+          {status: 404}
+        );
+      }
+      if (!member.telegramChatId) {
+        return NextResponse.json(
+          {
+            error:
+              'Akun Anda belum terhubung ke Bot Telegram. Silakan hubungi Ketua Kelas / Pengurus untuk reset password.',
+          },
+          {status: 400}
+        );
+      }
+      const botToken = (
+        store.telegramConfig.botToken ||
+        process.env.TELEGRAM_BOT_TOKEN ||
+        ''
+      ).trim();
+      if (!botToken) {
+        return NextResponse.json(
+          {error: 'Bot Telegram belum dikonfigurasi oleh Pengurus.'},
+          {status: 400}
+        );
+      }
+
+      const otp = String(crypto.randomInt(100000, 999999));
+      const challengeToken = createPasswordOtpToken(member.id, otp);
+
+      const tgResult = await dispatchTelegramNotifications({
+        text: `🔐 <b>Kode OTP Reset Password JalurKelas</b>\n\nHalo <b>${member.name}</b> (NIM: <code>${member.nim}</code>),\nKode OTP Anda adalah: <code>${otp}</code>\n\nBerlaku selama <b>5 menit</b>. Jangan bagikan kode ini kepada siapa pun.`,
+        botToken,
+        memberChatIds: [member.telegramChatId],
+      });
+
+      if (!tgResult.delivered) {
+        return NextResponse.json(
+          {error: 'Gagal mengirim kode OTP ke Telegram. Coba lagi.'},
+          {status: 502}
+        );
+      }
+
+      return NextResponse.json({
+        ok: true,
+        challengeToken,
+        memberName: member.name,
+      });
+    }
+
+    // 5. Lupa Password via OTP Telegram (Step 2: Verifikasi OTP)
+    if (action === 'VERIFY_PASSWORD_OTP') {
+      const challengeToken = String(body.challengeToken || '');
+      const otpInput = String(body.otp || '').replace(/\D/g, '');
+      if (!challengeToken || otpInput.length !== 6) {
+        return NextResponse.json(
+          {error: 'Masukkan 6 digit kode OTP dengan benar.'},
+          {status: 400}
+        );
+      }
+      const memberId = verifyPasswordOtpToken(challengeToken, otpInput);
+      if (!memberId) {
+        return NextResponse.json(
+          {error: 'Kode OTP salah atau sudah kedaluwarsa.'},
+          {status: 401}
+        );
+      }
+      const resetToken = createPasswordResetToken(memberId);
+      return NextResponse.json({verified: true, resetToken});
+    }
+
+    // 6. Lupa Password via OTP Telegram (Step 3: Simpan Password Baru)
+    if (action === 'RESET_PASSWORD_WITH_OTP') {
+      const resetToken = String(body.resetToken || '');
+      const newPassword = String(body.newPassword || '');
+      if (!resetToken || newPassword.length < 4) {
+        return NextResponse.json(
+          {error: 'Password baru minimal 4 karakter.'},
+          {status: 400}
+        );
+      }
+      const memberId = verifyPasswordResetToken(resetToken);
+      if (!memberId) {
+        return NextResponse.json(
+          {error: 'Sesi reset password kedaluwarsa. Silakan ulangi verifikasi OTP.'},
+          {status: 401}
+        );
+      }
+      const member = store.members.find((m) => m.id === memberId);
+      if (!member) {
+        return NextResponse.json(
+          {error: 'Akun tidak ditemukan.'},
+          {status: 404}
+        );
+      }
+      member.passwordHash = hashPassword(newPassword);
+      await saveClassStore(store);
+      return NextResponse.json({ok: true});
+    }
+
     // All remaining actions require authentication
     const actor = getAuthenticatedMember(req, store.members);
     if (!actor) {
@@ -304,6 +428,34 @@ export async function POST(req: NextRequest) {
     const webUrl = resolveWebUrl(req, store.telegramConfig.webAppUrl);
 
     switch (action) {
+      case 'SAVE_TASK_REMINDER': {
+        const {taskId, enabled, time, timesPerDay} = body;
+        const taskExists = store.tasks.some((t) => t.id === taskId);
+        if (!taskExists) {
+          return NextResponse.json(
+            {error: 'Tugas tidak ditemukan.'},
+            {status: 404}
+          );
+        }
+        if (!store.telegramConfig.memberTaskReminders) {
+          store.telegramConfig.memberTaskReminders = {};
+        }
+        if (!store.telegramConfig.memberTaskReminders[actor.id]) {
+          store.telegramConfig.memberTaskReminders[actor.id] = {};
+        }
+        const prev = store.telegramConfig.memberTaskReminders[actor.id][taskId];
+        store.telegramConfig.memberTaskReminders[actor.id][taskId] = {
+          enabled: Boolean(enabled),
+          time: String(time || prev?.time || '08:00').trim(),
+          timesPerDay: Math.min(3, Math.max(1, Number(timesPerDay) || 1)),
+          lastSentDate: prev?.lastSentDate,
+          sentCountToday: prev?.sentCountToday,
+          hMinus2Sent: prev?.hMinus2Sent,
+        };
+        await saveClassStore(store);
+        return NextResponse.json({data: sanitizeClassState(store)});
+      }
+
       case 'TOGGLE_TASK_COMPLETION': {
         const {taskId, note, referenceUrl, shareToForum} = body;
         const taskIndex = store.tasks.findIndex((t) => t.id === taskId);
@@ -352,6 +504,102 @@ export async function POST(req: NextRequest) {
           data: sanitizeClassState(store),
           meta: {isNowCompleted, taskTitle: updatedTask.title},
         });
+      }
+
+      case 'SAVE_TASK_SUBMISSION': {
+        const {
+          taskId,
+          note,
+          referenceUrl,
+          attachmentName,
+          attachmentMimeType,
+          attachmentDataUrl,
+          shareToForum,
+        } = body;
+
+        const task = store.tasks.find((t) => t.id === taskId);
+        if (!task) {
+          return NextResponse.json(
+            {error: 'Tugas tidak ditemukan.'},
+            {status: 404}
+          );
+        }
+
+        const entry = task.completions.find((c) => c.memberId === actor.id);
+        if (!entry) {
+          return NextResponse.json(
+            {error: 'Tandai tugas selesai terlebih dahulu sebelum mengumpulkan.'},
+            {status: 400}
+          );
+        }
+
+        if (attachmentDataUrl) {
+          const dataStr = String(attachmentDataUrl);
+          if (dataStr.length > 3 * 1024 * 1024) {
+            return NextResponse.json(
+              {error: 'Ukuran file lampiran maksimal 2 MB.'},
+              {status: 400}
+            );
+          }
+          entry.attachmentName = String(attachmentName || 'lampiran');
+          entry.attachmentMimeType = String(attachmentMimeType || '');
+          entry.attachmentDataUrl = dataStr;
+        } else if (attachmentName === null) {
+          entry.attachmentName = undefined;
+          entry.attachmentMimeType = undefined;
+          entry.attachmentDataUrl = undefined;
+        }
+
+        entry.note =
+          note !== undefined ? String(note).trim() || undefined : entry.note;
+        entry.referenceUrl =
+          referenceUrl !== undefined
+            ? String(referenceUrl).trim() || undefined
+            : entry.referenceUrl;
+
+        if (
+          shareToForum &&
+          (entry.note || entry.referenceUrl || entry.attachmentDataUrl)
+        ) {
+          const attachments: ForumAttachment[] = [];
+          if (
+            entry.attachmentDataUrl &&
+            (entry.attachmentMimeType === 'application/pdf' ||
+              entry.attachmentMimeType === 'image/jpeg' ||
+              entry.attachmentMimeType === 'image/png')
+          ) {
+            attachments.push({
+              id: `att-${Date.now()}`,
+              name: entry.attachmentName || 'lampiran',
+              mimeType: entry.attachmentMimeType,
+              size: Math.round(entry.attachmentDataUrl.length * 0.75),
+              dataUrl: entry.attachmentDataUrl,
+            });
+          }
+          store.forumPosts.unshift({
+            id: `fp-${Date.now()}`,
+            taskId: task.id,
+            taskTitle: task.title,
+            courseName: task.courseName,
+            authorId: actor.id,
+            authorName: actor.name,
+            authorNim: actor.nim,
+            authorRole: actor.role,
+            category: 'share_tugas',
+            title: `Share Tugas: ${task.title}`,
+            content:
+              entry.note ||
+              `Pengumpulan tugas ${task.title}${entry.referenceUrl ? '' : ' (terlampir file)'}.`,
+            referenceUrl: entry.referenceUrl,
+            attachments: attachments.length > 0 ? attachments : undefined,
+            upvotedByIds: [],
+            createdAt: formatNowWib(),
+            replies: [],
+          });
+        }
+
+        await saveClassStore(store);
+        return NextResponse.json({data: sanitizeClassState(store)});
       }
 
       case 'CREATE_TASK': {
@@ -755,6 +1003,53 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
+      case 'DELETE_FORUM_POST': {
+        if (!canManageClass(actor.role)) {
+          return NextResponse.json(
+            {error: 'Hanya Pengurus yang dapat menghapus postingan forum.'},
+            {status: 403}
+          );
+        }
+        const {postId} = body;
+        store.forumPosts = store.forumPosts.filter((p) => p.id !== postId);
+        await saveClassStore(store);
+        return NextResponse.json({data: sanitizeClassState(store)});
+      }
+
+      case 'DELETE_BROADCAST': {
+        if (!canManageClass(actor.role)) {
+          return NextResponse.json(
+            {error: 'Hanya Pengurus yang dapat menghapus riwayat broadcast.'},
+            {status: 403}
+          );
+        }
+        const {broadcastId} = body;
+        store.broadcasts = store.broadcasts.filter(
+          (b) => b.id !== broadcastId
+        );
+        await saveClassStore(store);
+        return NextResponse.json({data: sanitizeClassState(store)});
+      }
+
+      case 'DELETE_TELEGRAM_LOG': {
+        if (!canManageClass(actor.role)) {
+          return NextResponse.json(
+            {error: 'Hanya Pengurus yang dapat menghapus riwayat notifikasi.'},
+            {status: 403}
+          );
+        }
+        const {logId, clearAll} = body;
+        if (clearAll) {
+          store.telegramLogs = [];
+        } else {
+          store.telegramLogs = store.telegramLogs.filter(
+            (l) => l.id !== logId
+          );
+        }
+        await saveClassStore(store);
+        return NextResponse.json({data: sanitizeClassState(store)});
+      }
+
       case 'ADD_MEMBER': {
         if (!canManageClass(actor.role)) {
           return NextResponse.json(
@@ -801,15 +1096,24 @@ export async function POST(req: NextRequest) {
           .join('');
 
         const memberRole: RoleType = role === 'pengurus' ? 'pengurus' : 'anggota';
+        let resolvedJabatan = 'Anggota Kelas';
+        if (memberRole === 'pengurus') {
+          const check = resolvePengurusJabatan(store.members, jabatan);
+          if (check.error || !check.jabatan) {
+            return NextResponse.json(
+              {error: check.error || 'Kuota jabatan pengurus sudah penuh.'},
+              {status: 400}
+            );
+          }
+          resolvedJabatan = check.jabatan;
+        }
 
         const newMember: ClassMember = {
           id: `m-${Date.now()}`,
           nim: nim.trim(),
           name: name.trim(),
           role: memberRole,
-          jabatan:
-            jabatan?.trim() ||
-            (memberRole === 'pengurus' ? 'Pengurus Kelas' : 'Anggota Kelas'),
+          jabatan: resolvedJabatan,
           telegramUsername: telegramUsername?.trim() || '-',
           telegramChatId: telegramChatId?.trim() || undefined,
           email: email?.trim() || `${nim.trim()}@mahasiswa.ac.id`,
@@ -845,10 +1149,23 @@ export async function POST(req: NextRequest) {
           );
         }
         const nextRole: RoleType = role === 'pengurus' ? 'pengurus' : 'anggota';
+        let nextJabatan = 'Anggota Kelas';
+        if (nextRole === 'pengurus') {
+          const check = resolvePengurusJabatan(
+            store.members,
+            jabatan,
+            target.id
+          );
+          if (check.error || !check.jabatan) {
+            return NextResponse.json(
+              {error: check.error || 'Kuota jabatan pengurus sudah penuh.'},
+              {status: 400}
+            );
+          }
+          nextJabatan = check.jabatan;
+        }
         target.role = nextRole;
-        target.jabatan =
-          jabatan?.trim() ||
-          (nextRole === 'pengurus' ? 'Pengurus Kelas' : 'Anggota Kelas');
+        target.jabatan = nextJabatan;
 
         await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
@@ -911,6 +1228,39 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({data: sanitizeClassState(store)});
       }
 
+      case 'UPDATE_LECTURER': {
+        if (!canManageClass(actor.role)) {
+          return NextResponse.json(
+            {error: 'Hanya Pengurus yang dapat mengubah data dosen.'},
+            {status: 403}
+          );
+        }
+        const {lecturerId, nidn, name, courses, officeRoom} = body;
+        const target = store.lecturers.find((l) => l.id === lecturerId);
+        if (!target) {
+          return NextResponse.json(
+            {error: 'Data dosen tidak ditemukan.'},
+            {status: 404}
+          );
+        }
+        if (!nidn?.trim() || !name?.trim()) {
+          return NextResponse.json(
+            {error: 'NIDN dan Nama Dosen wajib diisi.'},
+            {status: 400}
+          );
+        }
+        target.nidn = String(nidn).trim();
+        target.name = String(name).trim();
+        target.courses = String(courses || '')
+          .split(',')
+          .map((c: string) => c.trim())
+          .filter(Boolean);
+        target.officeRoom = String(officeRoom || '').trim() || '-';
+
+        await saveClassStore(store);
+        return NextResponse.json({data: sanitizeClassState(store)});
+      }
+
       case 'DELETE_LECTURER': {
         if (!canManageClass(actor.role)) {
           return NextResponse.json(
@@ -943,9 +1293,9 @@ export async function POST(req: NextRequest) {
           sks,
         } = body;
 
-        if (!courseCode?.trim() || !courseName?.trim() || !room?.trim()) {
+        if (!courseName?.trim() || !room?.trim()) {
           return NextResponse.json(
-            {error: 'Kode MK, Nama Mata Kuliah, dan Ruangan wajib diisi.'},
+            {error: 'Nama Mata Kuliah dan Ruangan wajib diisi.'},
             {status: 400}
           );
         }
@@ -964,6 +1314,51 @@ export async function POST(req: NextRequest) {
         };
 
         store.schedules.push(newSchedule);
+        await saveClassStore(store);
+        return NextResponse.json({data: sanitizeClassState(store)});
+      }
+
+      case 'UPDATE_SCHEDULE': {
+        if (!canManageClass(actor.role)) {
+          return NextResponse.json(
+            {error: 'Hanya Pengurus yang dapat mengubah jadwal kuliah.'},
+            {status: 403}
+          );
+        }
+        const {
+          scheduleId,
+          courseName,
+          lecturerId,
+          dayOfWeek,
+          startTime,
+          endTime,
+          room,
+          sks,
+        } = body;
+
+        const target = store.schedules.find((s) => s.id === scheduleId);
+        if (!target) {
+          return NextResponse.json(
+            {error: 'Jadwal kuliah tidak ditemukan.'},
+            {status: 404}
+          );
+        }
+        if (!courseName?.trim() || !room?.trim()) {
+          return NextResponse.json(
+            {error: 'Nama Mata Kuliah dan Ruangan wajib diisi.'},
+            {status: 400}
+          );
+        }
+
+        target.courseName = String(courseName).trim();
+        target.lecturerId = String(lecturerId ?? target.lecturerId);
+        target.dayOfWeek =
+          (dayOfWeek as CourseSchedule['dayOfWeek']) || target.dayOfWeek;
+        target.startTime = String(startTime || target.startTime);
+        target.endTime = String(endTime || target.endTime);
+        target.room = String(room).trim();
+        target.sks = Number(sks) || target.sks;
+
         await saveClassStore(store);
         return NextResponse.json({data: sanitizeClassState(store)});
       }
@@ -1151,25 +1546,45 @@ export async function POST(req: NextRequest) {
           webAppUrl,
         } = body;
 
+        const nextToken =
+          botToken && String(botToken).trim()
+            ? String(botToken).trim()
+            : store.telegramConfig.botToken;
+
+        let resolvedBotName = botName?.trim() || store.telegramConfig.botName;
+        let resolvedBotUsername =
+          botUsername !== undefined
+            ? String(botUsername).trim()
+            : store.telegramConfig.botUsername;
+
+        if (botToken && String(botToken).trim()) {
+          try {
+            const meRes = await fetch(
+              `https://api.telegram.org/bot${String(botToken).trim()}/getMe`
+            );
+            const meJson = await meRes.json();
+            if (meRes.ok && meJson?.ok && meJson?.result?.username) {
+              resolvedBotUsername = `@${meJson.result.username}`;
+              if (meJson.result.first_name) {
+                resolvedBotName = String(meJson.result.first_name);
+              }
+            }
+          } catch {
+            // Keep existing botName/botUsername if getMe fails
+          }
+        }
+
         store.telegramConfig = {
           ...store.telegramConfig,
-          botName: botName?.trim() || store.telegramConfig.botName,
-          botUsername:
-            botUsername !== undefined
-              ? String(botUsername).trim()
-              : store.telegramConfig.botUsername,
+          botName: resolvedBotName,
+          botUsername: resolvedBotUsername,
           chatId:
             chatId !== undefined
               ? String(chatId).trim()
               : store.telegramConfig.chatId,
-          botToken:
-            botToken && String(botToken).trim()
-              ? String(botToken).trim()
-              : store.telegramConfig.botToken,
+          botToken: nextToken,
           hasCustomToken: Boolean(
-            (botToken && String(botToken).trim()) ||
-              store.telegramConfig.botToken ||
-              process.env.TELEGRAM_BOT_TOKEN
+            nextToken || process.env.TELEGRAM_BOT_TOKEN
           ),
           connectedGroupTitle:
             connectedGroupTitle?.trim() ||
@@ -1400,12 +1815,31 @@ export async function POST(req: NextRequest) {
             .map((w: string) => w[0]?.toUpperCase() || '')
             .join('') || target.avatarInitials;
 
-        if (target.id !== actor.id) {
-          target.role = role === 'pengurus' ? 'pengurus' : 'anggota';
+        const nextRole =
+          target.id !== actor.id
+            ? role === 'pengurus'
+              ? 'pengurus'
+              : 'anggota'
+            : target.role;
+
+        let nextJabatan = 'Anggota Kelas';
+        if (nextRole === 'pengurus') {
+          const check = resolvePengurusJabatan(
+            store.members,
+            jabatan,
+            target.id
+          );
+          if (check.error || !check.jabatan) {
+            return NextResponse.json(
+              {error: check.error || 'Kuota jabatan pengurus sudah penuh.'},
+              {status: 400}
+            );
+          }
+          nextJabatan = check.jabatan;
         }
-        target.jabatan =
-          jabatan?.trim() ||
-          (target.role === 'pengurus' ? 'Pengurus Kelas' : 'Anggota Kelas');
+
+        target.role = nextRole;
+        target.jabatan = nextJabatan;
         if (telegramUsername !== undefined) {
           target.telegramUsername = String(telegramUsername).trim() || '-';
         }

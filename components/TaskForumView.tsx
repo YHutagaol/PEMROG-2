@@ -14,8 +14,10 @@ import {
   Eye,
   X,
   Paperclip,
+  Trash2,
 } from 'lucide-react';
-import {getMemberAvatarUrl} from '@/lib/class-logic';
+import {canManageClass, getMemberAvatarUrl} from '@/lib/class-logic';
+import {ConfirmDeleteModal} from './ConfirmDeleteModal';
 import type {
   ClassMember,
   ForumAttachment,
@@ -87,6 +89,7 @@ interface TaskForumViewProps {
   }) => Promise<void>;
   onAddReply: (postId: string, content: string) => Promise<void>;
   onToggleUpvote: (postId: string) => Promise<void>;
+  onDeletePost?: (postId: string) => Promise<void>;
 }
 
 export function TaskForumView({
@@ -98,7 +101,13 @@ export function TaskForumView({
   onCreatePost,
   onAddReply,
   onToggleUpvote,
+  onDeletePost,
 }: TaskForumViewProps) {
+  const isManager = canManageClass(activeMember.role);
+  const [deletePostTarget, setDeletePostTarget] = useState<ForumPost | null>(
+    null
+  );
+  const [deletingPost, setDeletingPost] = useState(false);
   const [isNewPostOpen, setIsNewPostOpen] = useState(false);
   const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
 
@@ -312,9 +321,23 @@ export function TaskForumView({
                       </div>
                     </div>
                   </div>
-                  <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                    {post.createdAt}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] font-mono text-slate-400">
+                      {post.createdAt}
+                    </span>
+                    {isManager && onDeletePost && (
+                      <button
+                        type="button"
+                        onClick={() => setDeletePostTarget(post)}
+                        title="Hapus postingan (Pengurus)"
+                        aria-label={`Hapus postingan ${post.authorName}`}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Hapus
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Concise Post Content */}
@@ -795,6 +818,32 @@ export function TaskForumView({
           </div>
         </div>
       )}
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletePostTarget)}
+        title="Hapus Postingan Forum?"
+        itemName={
+          deletePostTarget
+            ? `Postingan dari ${deletePostTarget.authorName}`
+            : ''
+        }
+        subtitle={
+          deletePostTarget
+            ? deletePostTarget.content.slice(0, 60) || deletePostTarget.title
+            : undefined
+        }
+        loading={deletingPost}
+        onCancel={() => setDeletePostTarget(null)}
+        onConfirm={async () => {
+          if (!deletePostTarget || !onDeletePost) return;
+          setDeletingPost(true);
+          try {
+            await onDeletePost(deletePostTarget.id);
+            setDeletePostTarget(null);
+          } finally {
+            setDeletingPost(false);
+          }
+        }}
+      />
     </div>
   );
 }

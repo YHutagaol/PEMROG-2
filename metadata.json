@@ -1,6 +1,0 @@
-{
-  "name": "JalurKelas — Sistem Manajemen Kelas & Bot Telegram",
-  "description": "Platform manajemen akademik kelas terpadu untuk ketua kelas dan mahasiswa: kelola tugas mingguan, checklist penyelesaian mandiri, forum diskusi tugas, jadwal & absensi kuliah, generator kelompok otomatis, serta broadcast & pengingat Bot Telegram.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

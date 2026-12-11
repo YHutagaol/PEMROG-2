@@ -12,16 +12,23 @@ import {
   Users,
   Clock,
   BookOpen,
+  BellRing,
+  Upload,
+  FileText,
+  X,
 } from 'lucide-react';
 import {
   calculateTaskProgress,
   canManageClass,
   getMemberAvatarUrl,
 } from '@/lib/class-logic';
+import {ConfirmDeleteModal} from './ConfirmDeleteModal';
+import {TimeStepperInput} from './TimeStepperInput';
 import type {
   ClassMember,
   CourseSchedule,
   TaskPriority,
+  TaskReminderSetting,
   WeeklyTask,
 } from '@/lib/types';
 
@@ -30,6 +37,22 @@ interface WeeklyTasksViewProps {
   members: ClassMember[];
   schedules: CourseSchedule[];
   activeMember: ClassMember;
+  myReminders?: Record<string, TaskReminderSetting>;
+  onSaveTaskReminder?: (params: {
+    taskId: string;
+    enabled: boolean;
+    time: string;
+    timesPerDay: number;
+  }) => Promise<void>;
+  onSaveTaskSubmission?: (params: {
+    taskId: string;
+    note?: string;
+    referenceUrl?: string;
+    attachmentName?: string | null;
+    attachmentMimeType?: string;
+    attachmentDataUrl?: string;
+    shareToForum?: boolean;
+  }) => Promise<void>;
   onToggleCompletion: (params: {
     taskId: string;
     note?: string;
@@ -52,11 +75,33 @@ interface WeeklyTasksViewProps {
   onOpenForumForTask: (taskId: string) => void;
 }
 
+function formatDueDateWib(localDateTime: string): string {
+  if (!localDateTime) return '';
+  const parsed = new Date(localDateTime);
+  if (Number.isNaN(parsed.getTime())) return localDateTime;
+  const datePart = new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(parsed);
+  const timePart = new Intl.DateTimeFormat('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+    .format(parsed)
+    .replace('.', ':');
+  return `${datePart}, ${timePart} WIB`;
+}
+
 export function WeeklyTasksView({
   tasks,
   members,
   schedules,
   activeMember,
+  myReminders = {},
+  onSaveTaskReminder,
+  onSaveTaskSubmission,
   onToggleCompletion,
   onCreateTask,
   onDeleteTask,
@@ -71,20 +116,36 @@ export function WeeklyTasksView({
     useState<WeeklyTask | null>(null);
   const [completionNote, setCompletionNote] = useState('');
   const [completionUrl, setCompletionUrl] = useState('');
-  const [shareToForum, setShareToForum] = useState(true);
+  const [shareToForum, setShareToForum] = useState(false);
+  const [subFileName, setSubFileName] = useState<string | null>(null);
+  const [subFileMime, setSubFileMime] = useState('');
+  const [subFileDataUrl, setSubFileDataUrl] = useState('');
+  const [subFileError, setSubFileError] = useState('');
+
+  const [reminderTaskId, setReminderTaskId] = useState<string | null>(null);
+  const [remEnabled, setRemEnabled] = useState(true);
+  const [remTime, setRemTime] = useState('08:00');
+  const [remFreq, setRemFreq] = useState(1);
+  const [savingReminder, setSavingReminder] = useState(false);
 
   const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState(false);
   const [newWeek, setNewWeek] = useState(1);
-  const [newCourseId, setNewCourseId] = useState(schedules[0]?.id || 'umum');
   const [newCourseCustom, setNewCourseCustom] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
-  const [newDueDate, setNewDueDate] = useState('');
+  const [newDueDate, setNewDueDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [newDueTime, setNewDueTime] = useState('23:59');
   const [newPriority, setNewPriority] = useState<TaskPriority>('penting');
   const [newAttachment, setNewAttachment] = useState('');
   const [sendTelegramNow, setSendTelegramNow] = useState(true);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTaskTarget, setDeleteTaskTarget] = useState<WeeklyTask | null>(
+    null
+  );
+  const [deletingTask, setDeletingTask] = useState(false);
 
   // Collapsed by default so the screen isn't crowded with text
   const [expandedPeersTaskId, setExpandedPeersTaskId] = useState<string | null>(
@@ -103,29 +164,32 @@ export function WeeklyTasksView({
     return true;
   });
 
-  const handleOpenCompleteModal = (task: WeeklyTask) => {
-    const isCompletedByMe = task.completions.some(
+  const handleOpenSubmissionModal = (task: WeeklyTask) => {
+    const myEntry = task.completions.find(
       (c) => c.memberId === activeMember.id
     );
-    if (isCompletedByMe) {
-      void onToggleCompletion({taskId: task.id});
-      return;
-    }
     setSelectedTaskForModal(task);
-    setCompletionNote('');
-    setCompletionUrl('');
-    setShareToForum(true);
+    setCompletionNote(myEntry?.note || '');
+    setCompletionUrl(myEntry?.referenceUrl || '');
+    setSubFileName(myEntry?.attachmentName || null);
+    setSubFileMime(myEntry?.attachmentMimeType || '');
+    setSubFileDataUrl(myEntry?.attachmentDataUrl || '');
+    setSubFileError('');
+    setShareToForum(false);
   };
 
-  const handleConfirmCompletion = async (e: React.FormEvent) => {
+  const handleConfirmSubmission = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTaskForModal) return;
+    if (!selectedTaskForModal || !onSaveTaskSubmission) return;
     setSubmitting(true);
     try {
-      await onToggleCompletion({
+      await onSaveTaskSubmission({
         taskId: selectedTaskForModal.id,
         note: completionNote,
         referenceUrl: completionUrl,
+        attachmentName: subFileName,
+        attachmentMimeType: subFileMime || undefined,
+        attachmentDataUrl: subFileDataUrl || undefined,
         shareToForum,
       });
       setSelectedTaskForModal(null);
@@ -143,20 +207,22 @@ export function WeeklyTasksView({
     setFormError('');
     setSubmitting(true);
     try {
+      const clampedMeeting = Math.min(21, Math.max(1, Number(newWeek) || 1));
       await onCreateTask({
-        weekNumber: newWeek,
-        courseId: newCourseId,
+        weekNumber: clampedMeeting,
+        courseId: 'umum',
         courseNameCustom: newCourseCustom.trim() || undefined,
         title: newTitle.trim(),
         description: newDesc.trim(),
-        dueDate: newDueDate.trim(),
+        dueDate: formatDueDateWib(`${newDueDate.trim()}T${newDueTime}`),
         priority: newPriority,
         attachmentUrl: newAttachment.trim() || undefined,
         sendTelegramNow,
       });
       setNewTitle('');
       setNewDesc('');
-      setNewDueDate('');
+      setNewDueDate(new Date().toISOString().slice(0, 10));
+      setNewDueTime('23:59');
       setNewCourseCustom('');
       setNewAttachment('');
       setIsAddTaskModalOpen(false);
@@ -252,11 +318,14 @@ export function WeeklyTasksView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredTasks.map((task) => {
-            const isCompletedByMe = task.completions.some(
+            const myCompletion = task.completions.find(
               (c) => c.memberId === activeMember.id
             );
+            const isCompletedByMe = Boolean(myCompletion);
             const progress = calculateTaskProgress(task, members.length);
             const isPeersExpanded = expandedPeersTaskId === task.id;
+            const myReminder = myReminders[task.id];
+            const isReminderOpen = reminderTaskId === task.id;
 
             const priorityColor =
               task.priority === 'mendesak'
@@ -268,22 +337,35 @@ export function WeeklyTasksView({
             return (
               <article
                 key={task.id}
-                className="pc-card pc-card-interactive p-5 flex flex-col justify-between gap-4"
+                className={`rounded-2xl p-5 flex flex-col justify-between gap-4 border transition-colors duration-200 shadow-[0_2px_10px_-2px_rgba(15,23,42,0.04)] ${
+                  isCompletedByMe
+                    ? 'bg-emerald-50/80 border-emerald-200'
+                    : 'bg-white border-slate-200/80'
+                }`}
               >
                 <div className="space-y-2">
                   {/* Compact Metadata Line */}
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-                    <div className="flex items-center gap-1.5 truncate">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       <span className="font-semibold text-[#4099ff] truncate">
                         {task.courseName}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono tabular-nums shrink-0">
-                        Mg-{task.weekNumber}
+                        Pertemuan {task.weekNumber}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className={`${priorityColor} capitalize shrink-0`}>
                         {task.priority}
+                      </span>
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                          isCompletedByMe
+                            ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200/80'
+                        }`}
+                      >
+                        {isCompletedByMe ? 'Selesai' : 'Belum Selesai'}
                       </span>
                     </div>
 
@@ -336,7 +418,36 @@ export function WeeklyTasksView({
                       </span>
                     </button>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {onSaveTaskReminder && !isCompletedByMe && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isReminderOpen) {
+                              setReminderTaskId(null);
+                              return;
+                            }
+                            setReminderTaskId(task.id);
+                            setRemEnabled(myReminder ? myReminder.enabled : true);
+                            setRemTime(myReminder?.time || '08:00');
+                            setRemFreq(myReminder?.timesPerDay || 1);
+                          }}
+                          title="Atur pengingat harian pribadi di Telegram"
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+                            myReminder?.enabled
+                              ? 'bg-sky-50 text-[#0284c7] border border-sky-200'
+                              : 'text-[#39465f] bg-[#f6f7fb] hover:bg-slate-200'
+                          }`}
+                        >
+                          <BellRing className="w-3.5 h-3.5 text-[#0284c7]" />
+                          <span>
+                            {myReminder?.enabled
+                              ? `Harian ${myReminder.time} (${myReminder.timesPerDay}x)`
+                              : 'Pengingat Harian'}
+                          </span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => onOpenForumForTask(task.id)}
@@ -360,7 +471,7 @@ export function WeeklyTasksView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => void onDeleteTask(task.id)}
+                            onClick={() => setDeleteTaskTarget(task)}
                             aria-label={`Hapus tugas ${task.title}`}
                             className="p-1.5 text-slate-400 hover:text-[#ff5370] hover:bg-[#ffeef1] rounded-md transition-colors cursor-pointer"
                           >
@@ -371,11 +482,13 @@ export function WeeklyTasksView({
 
                       <button
                         type="button"
-                        onClick={() => handleOpenCompleteModal(task)}
+                        onClick={() =>
+                          void onToggleCompletion({taskId: task.id})
+                        }
                         aria-label={
                           isCompletedByMe
-                            ? `Batalkan tanda selesai untuk ${task.title}`
-                            : `Tandai selesai untuk ${task.title}`
+                            ? `Ubah status ${task.title} menjadi belum selesai`
+                            : `Tandai ${task.title} selesai`
                         }
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-opacity whitespace-nowrap shrink-0 cursor-pointer shadow-xs ${
                           isCompletedByMe
@@ -452,6 +565,141 @@ export function WeeklyTasksView({
                     )}
                   </div>
 
+                  {/* Upload / Lampirkan Tugas — Hanya tersedia setelah tugas ditandai Selesai */}
+                  {isCompletedByMe && onSaveTaskSubmission && (
+                    <div className="rounded-xl bg-white/90 border border-emerald-200/90 p-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-[11px] font-semibold text-emerald-800">
+                          Pengumpulan Tugas Anda
+                        </div>
+                        {myCompletion?.referenceUrl ||
+                        myCompletion?.attachmentDataUrl ? (
+                          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                            {myCompletion.referenceUrl && (
+                              <a
+                                href={myCompletion.referenceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[#1662F3] hover:underline font-medium"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                Link Tugas
+                              </a>
+                            )}
+                            {myCompletion.attachmentDataUrl && (
+                              <a
+                                href={myCompletion.attachmentDataUrl}
+                                download={myCompletion.attachmentName || 'tugas'}
+                                className="inline-flex items-center gap-1 text-emerald-700 hover:underline font-medium"
+                              >
+                                <FileText className="w-3 h-3" />
+                                {myCompletion.attachmentName || 'File Lampiran'}
+                              </a>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-500">
+                            Belum ada file (PDF/JPG/PNG) atau link yang dilampirkan.
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSubmissionModal(task)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer shrink-0"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        {myCompletion?.referenceUrl ||
+                        myCompletion?.attachmentDataUrl
+                          ? 'Ubah Lampiran'
+                          : 'Masukkan Tugas'}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Personal Daily Reminder Settings Panel */}
+                  {isReminderOpen && onSaveTaskReminder && (
+                    <div className="rounded-xl bg-sky-50/70 border border-sky-200/80 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <BellRing className="w-4 h-4 text-[#0284c7]" />
+                          <span className="text-xs font-bold text-slate-800">
+                            Pengingat Harian Pribadi (Bot Telegram)
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-sky-700 border border-sky-200">
+                          Auto H-2 Aktif
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        Atur pengingat pribadi khusus untuk akun Anda. Selain
+                        jadwal harian ini, bot otomatis mengirim pengingat{' '}
+                        <strong>H-2 deadline</strong> jika tugas belum selesai.
+                      </p>
+
+                      <div className="flex flex-wrap items-end gap-3">
+                        <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer pb-1.5">
+                          <input
+                            type="checkbox"
+                            checked={remEnabled}
+                            onChange={(e) => setRemEnabled(e.target.checked)}
+                            className="rounded border-slate-300 accent-[#0284c7]"
+                          />
+                          <span>Aktifkan</span>
+                        </label>
+
+                        <div>
+                          <span className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Jam Mulai
+                          </span>
+                          <TimeStepperInput
+                            value={remTime}
+                            onChange={setRemTime}
+                            ariaLabel="Jam Pengingat Harian"
+                          />
+                        </div>
+
+                        <div>
+                          <span className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Frekuensi / Hari
+                          </span>
+                          <select
+                            value={remFreq}
+                            onChange={(e) => setRemFreq(Number(e.target.value))}
+                            className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-xl bg-white"
+                          >
+                            <option value={1}>1x sehari</option>
+                            <option value={2}>2x sehari</option>
+                            <option value={3}>3x sehari</option>
+                          </select>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={savingReminder}
+                          onClick={async () => {
+                            setSavingReminder(true);
+                            try {
+                              await onSaveTaskReminder({
+                                taskId: task.id,
+                                enabled: remEnabled,
+                                time: remTime,
+                                timesPerDay: remFreq,
+                              });
+                              setReminderTaskId(null);
+                            } finally {
+                              setSavingReminder(false);
+                            }
+                          }}
+                          className="px-4 py-2 text-xs font-semibold text-white bg-[#1662F3] hover:bg-[#0F53D9] rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          {savingReminder ? 'Menyimpan...' : 'Simpan Pengingat'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* On-demand Peer Popover List */}
                   {isPeersExpanded && (
                     <div className="pt-2 space-y-1.5 border-t border-slate-100">
@@ -510,26 +758,29 @@ export function WeeklyTasksView({
         </div>
       )}
 
-      {/* Modal: Tandai Tugas Selesai */}
+      {/* Modal: Masukkan / Lampirkan Tugas (setelah Selesai) */}
       {selectedTaskForModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-complete-title"
         >
-          <div className="pc-card max-w-md w-full p-5 shadow-xl">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200/80">
             <h3
               id="modal-complete-title"
               className="text-base font-bold text-[#29344a]"
             >
-              Tandai Tugas Selesai
+              Masukkan Lampiran Tugas
             </h3>
             <p className="text-xs text-slate-500 mt-0.5 truncate">
               {selectedTaskForModal.title}
             </p>
 
-            <form onSubmit={handleConfirmCompletion} className="mt-4 space-y-3">
+            <form
+              onSubmit={handleConfirmSubmission}
+              className="mt-4 space-y-3"
+            >
               <div>
                 <label
                   htmlFor="completion-note"
@@ -542,8 +793,8 @@ export function WeeklyTasksView({
                   rows={2}
                   value={completionNote}
                   onChange={(e) => setCompletionNote(e.target.value)}
-                  placeholder="Contoh: Sudah selesai bagian CRUD..."
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
+                  placeholder="Contoh: Sudah selesai dikerjakan..."
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
                 />
               </div>
 
@@ -552,16 +803,86 @@ export function WeeklyTasksView({
                   htmlFor="completion-url"
                   className="block text-xs font-semibold text-slate-700 mb-1"
                 >
-                  Link Tugas / GitHub (Opsional)
+                  Link Tugas (Google Drive, GitHub, Canva, dll. — Opsional)
                 </label>
                 <input
                   id="completion-url"
                   type="url"
                   value={completionUrl}
                   onChange={(e) => setCompletionUrl(e.target.value)}
-                  placeholder="https://github.com/..."
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
+                  placeholder="https://drive.google.com/... atau link lainnya"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4099ff]"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Upload File Tugas (PDF, JPG, PNG — Maks. 2 MB)
+                </label>
+                {subFileError && (
+                  <p className="text-[11px] text-rose-600 mb-1">
+                    {subFileError}
+                  </p>
+                )}
+                {subFileName ? (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-800 font-medium truncate">
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      {subFileName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubFileName(null);
+                        setSubFileMime('');
+                        setSubFileDataUrl('');
+                      }}
+                      className="p-1 text-slate-500 hover:text-rose-600 cursor-pointer"
+                      aria-label="Hapus file lampiran"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-dashed border-slate-300 hover:border-sky-400 bg-slate-50 hover:bg-sky-50/40 text-xs text-slate-600 cursor-pointer transition-colors">
+                    <Upload className="w-4 h-4 text-[#1662F3]" />
+                    <span>Pilih file PDF, JPG, atau PNG</span>
+                    <input
+                      type="file"
+                      accept=".pdf,image/png,image/jpeg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > 2 * 1024 * 1024) {
+                          setSubFileError('Ukuran file maksimal 2 MB.');
+                          return;
+                        }
+                        const allowed = [
+                          'application/pdf',
+                          'image/jpeg',
+                          'image/png',
+                        ];
+                        if (!allowed.includes(file.type)) {
+                          setSubFileError(
+                            'Format file harus PDF, JPG, atau PNG.'
+                          );
+                          return;
+                        }
+                        setSubFileError('');
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setSubFileName(file.name);
+                            setSubFileMime(file.type);
+                            setSubFileDataUrl(reader.result);
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                )}
               </div>
 
               <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
@@ -571,23 +892,25 @@ export function WeeklyTasksView({
                   onChange={(e) => setShareToForum(e.target.checked)}
                   className="rounded border-slate-300 text-[#4099ff]"
                 />
-                <span>Bagikan ke Forum Diskusi Kelas</span>
+                <span>
+                  Bagikan juga ke Forum Diskusi (opsional)
+                </span>
               </label>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setSelectedTaskForModal(null)}
-                  className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                  className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-grd-success hover:opacity-95 rounded-md cursor-pointer disabled:opacity-50"
+                  className="px-4 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer disabled:opacity-50"
                 >
-                  {submitting ? 'Menyimpan...' : 'Simpan Selesai'}
+                  {submitting ? 'Menyimpan...' : 'Simpan Tugas'}
                 </button>
               </div>
             </form>
@@ -618,66 +941,47 @@ export function WeeklyTasksView({
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label
-                    htmlFor="task-week"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Minggu
-                  </label>
-                  <input
-                    id="task-week"
-                    type="number"
-                    min={1}
-                    max={16}
-                    value={newWeek}
-                    onChange={(e) => setNewWeek(Number(e.target.value))}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md font-mono"
-                  />
-                </div>
-
-                <div className="col-span-2">
-                  <label
-                    htmlFor="task-course"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Mata Kuliah
-                  </label>
-                  <select
-                    id="task-course"
-                    value={newCourseId}
-                    onChange={(e) => setNewCourseId(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-                  >
-                    {schedules.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.courseName}
-                      </option>
-                    ))}
-                    <option value="umum">Lainnya / Ketik Manual</option>
-                  </select>
-                </div>
+              <div>
+                <label
+                  htmlFor="task-week"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Pertemuan (Maks. 21)
+                </label>
+                <input
+                  id="task-week"
+                  type="number"
+                  min={1}
+                  max={21}
+                  value={newWeek}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (!e.target.value) {
+                      setNewWeek(1);
+                      return;
+                    }
+                    setNewWeek(Math.min(21, Math.max(1, val)));
+                  }}
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md font-mono"
+                />
               </div>
 
-              {(newCourseId === 'umum' || schedules.length === 0) && (
-                <div>
-                  <label
-                    htmlFor="task-course-custom"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Nama Mata Kuliah (Manual)
-                  </label>
-                  <input
-                    id="task-course-custom"
-                    type="text"
-                    value={newCourseCustom}
-                    onChange={(e) => setNewCourseCustom(e.target.value)}
-                    placeholder="Contoh: Pemrograman Web 2"
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md"
-                  />
-                </div>
-              )}
+              <div>
+                <label
+                  htmlFor="task-course-custom"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Nama Mata Kuliah
+                </label>
+                <input
+                  id="task-course-custom"
+                  type="text"
+                  value={newCourseCustom}
+                  onChange={(e) => setNewCourseCustom(e.target.value)}
+                  placeholder="Contoh: Pemrograman Web 2"
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md"
+                />
+              </div>
 
               <div>
                 <label
@@ -712,44 +1016,54 @@ export function WeeklyTasksView({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
                 <div>
                   <label
                     htmlFor="task-due"
                     className="block text-xs font-semibold text-slate-700 mb-1"
                   >
-                    Tenggat Waktu
+                    Tanggal Tenggat
                   </label>
                   <input
                     id="task-due"
-                    type="text"
+                    type="date"
                     value={newDueDate}
                     onChange={(e) => setNewDueDate(e.target.value)}
-                    placeholder="Contoh: 10 Des 2026 23:59"
                     className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md font-mono"
                   />
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="task-priority"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Prioritas
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Jam Tenggat
                   </label>
-                  <select
-                    id="task-priority"
-                    value={newPriority}
-                    onChange={(e) =>
-                      setNewPriority(e.target.value as TaskPriority)
-                    }
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-                  >
-                    <option value="normal">Normal</option>
-                    <option value="penting">Penting</option>
-                    <option value="mendesak">Mendesak</option>
-                  </select>
+                  <TimeStepperInput
+                    value={newDueTime}
+                    onChange={setNewDueTime}
+                    ariaLabel="Jam Tenggat"
+                  />
                 </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="task-priority"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Prioritas
+                </label>
+                <select
+                  id="task-priority"
+                  value={newPriority}
+                  onChange={(e) =>
+                    setNewPriority(e.target.value as TaskPriority)
+                  }
+                  className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                >
+                  <option value="normal">Normal</option>
+                  <option value="penting">Penting</option>
+                  <option value="mendesak">Mendesak</option>
+                </select>
               </div>
 
               <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
@@ -782,6 +1096,28 @@ export function WeeklyTasksView({
           </div>
         </div>
       )}
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTaskTarget)}
+        title="Hapus Tugas Mingguan?"
+        itemName={deleteTaskTarget?.title || ''}
+        subtitle={
+          deleteTaskTarget
+            ? `Pertemuan ${deleteTaskTarget.weekNumber} · ${deleteTaskTarget.courseName}`
+            : undefined
+        }
+        loading={deletingTask}
+        onCancel={() => setDeleteTaskTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTaskTarget) return;
+          setDeletingTask(true);
+          try {
+            await onDeleteTask(deleteTaskTarget.id);
+            setDeleteTaskTarget(null);
+          } finally {
+            setDeletingTask(false);
+          }
+        }}
+      />
     </div>
   );
 }

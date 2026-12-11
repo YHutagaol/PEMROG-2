@@ -75,12 +75,12 @@ body {
   color: #e03553;
 }
 
-/* Gradient Able Card & Shadow Surfaces */
+/* Card & Shadow Surfaces */
 .pc-card {
   background-color: #ffffff;
-  border-radius: 8px;
-  box-shadow: var(--pc-card-shadow);
-  border: 1px solid rgba(219, 224, 229, 0.65);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(226, 232, 240, 0.8);
   transition: box-shadow 0.18s ease, transform 0.18s ease;
 }
 

@@ -9,8 +9,10 @@ import {
   CheckCircle2,
   BellRing,
   Link2,
+  Trash2,
 } from 'lucide-react';
 import {canManageClass, getMemberAvatarUrl} from '@/lib/class-logic';
+import {ConfirmDeleteModal} from './ConfirmDeleteModal';
 import type {
   BroadcastCategory,
   BroadcastMessage,
@@ -42,6 +44,11 @@ interface BroadcastTelegramViewProps {
     autoRemindHMinus1: boolean;
   }) => Promise<void>;
   onSyncTelegramChats?: () => Promise<void>;
+  onDeleteBroadcast?: (broadcastId: string) => Promise<void>;
+  onDeleteTelegramLog?: (params: {
+    logId?: string;
+    clearAll?: boolean;
+  }) => Promise<void>;
 }
 
 export function BroadcastTelegramView({
@@ -52,6 +59,8 @@ export function BroadcastTelegramView({
   onCreateBroadcast,
   onUpdateTelegramConfig,
   onSyncTelegramChats,
+  onDeleteBroadcast,
+  onDeleteTelegramLog,
 }: BroadcastTelegramViewProps) {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -59,6 +68,13 @@ export function BroadcastTelegramView({
   const [sendToTelegram, setSendToTelegram] = useState(true);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    kind: 'broadcast' | 'log' | 'clear_logs';
+    id?: string;
+    title: string;
+    subtitle?: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [botName, setBotName] = useState(telegramConfig.botName);
@@ -386,9 +402,30 @@ export function BroadcastTelegramView({
                       >
                         {categoryLabelMap[item.category]}
                       </span>
-                      <span className="text-[11px] text-[#888888]">
-                        {item.createdAt}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-[#888888]">
+                          {item.createdAt}
+                        </span>
+                        {isManager && onDeleteBroadcast && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteTarget({
+                                kind: 'broadcast',
+                                id: item.id,
+                                title: item.title,
+                                subtitle: `${categoryLabelMap[item.category]} · ${item.createdAt}`,
+                              })
+                            }
+                            title="Hapus dari dashboard"
+                            aria-label="Hapus riwayat broadcast"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Hapus
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <h4 className="text-sm font-bold text-[#29344a]">
@@ -430,9 +467,29 @@ export function BroadcastTelegramView({
                   Riwayat Notifikasi Telegram
                 </h3>
               </div>
-              <span className="text-[11px] font-medium text-[#7a869a]">
-                {telegramLogs.length} log
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium text-[#7a869a]">
+                  {telegramLogs.length} log
+                </span>
+                {isManager &&
+                  onDeleteTelegramLog &&
+                  telegramLogs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeleteTarget({
+                          kind: 'clear_logs',
+                          title: `Semua Riwayat Log Telegram (${telegramLogs.length} log)`,
+                          subtitle: 'Hanya dihapus dari dashboard, pesan di Telegram tetap aman',
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-md bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Bersihkan
+                    </button>
+                  )}
+              </div>
             </div>
 
             <div className="rounded-md bg-blue-50/70 border border-blue-100 px-3 py-2 text-[11px] text-[#29344a] flex items-start gap-2">
@@ -459,15 +516,35 @@ export function BroadcastTelegramView({
                       <span className="font-semibold text-[#29344a]">
                         {log.senderTitle}
                       </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded font-semibold ${
-                          log.deliveredViaRealApi
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {log.deliveredViaRealApi ? 'Terkirim' : 'Web Only'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-semibold ${
+                            log.deliveredViaRealApi
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {log.deliveredViaRealApi ? 'Terkirim' : 'Web Only'}
+                        </span>
+                        {isManager && onDeleteTelegramLog && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteTarget({
+                                kind: 'log',
+                                id: log.id,
+                                title: `Log Notifikasi (${log.senderTitle})`,
+                                subtitle: log.timestamp,
+                              })
+                            }
+                            title="Hapus log dari dashboard"
+                            aria-label="Hapus log notifikasi"
+                            className="p-1 rounded hover:bg-rose-100 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <pre className="text-[11px] text-[#333333] whitespace-pre-wrap font-sans leading-relaxed bg-white border border-slate-100 rounded p-2.5">
                       {log.text}
@@ -483,6 +560,36 @@ export function BroadcastTelegramView({
           </div>
         </div>
       </div>
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title={
+          deleteTarget?.kind === 'broadcast'
+            ? 'Hapus Riwayat Broadcast?'
+            : deleteTarget?.kind === 'clear_logs'
+              ? 'Bersihkan Semua Log Telegram?'
+              : 'Hapus Log Notifikasi?'
+        }
+        itemName={deleteTarget?.title || ''}
+        subtitle={deleteTarget?.subtitle}
+        loading={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeleting(true);
+          try {
+            if (deleteTarget.kind === 'broadcast' && deleteTarget.id) {
+              await onDeleteBroadcast?.(deleteTarget.id);
+            } else if (deleteTarget.kind === 'clear_logs') {
+              await onDeleteTelegramLog?.({clearAll: true});
+            } else if (deleteTarget.kind === 'log' && deleteTarget.id) {
+              await onDeleteTelegramLog?.({logId: deleteTarget.id});
+            }
+            setDeleteTarget(null);
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 }

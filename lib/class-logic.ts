@@ -200,16 +200,16 @@ export function formatTelegramBroadcastMessage(params: {
 }
 
 export const GRADIENT_ABLE_AVATARS = [
-  '/assets/aistudio/avatar-1_2c5064ae.jpg',
-  '/assets/aistudio/avatar-2_d986a42b.jpg',
-  '/assets/aistudio/avatar-3_ce654603.jpg',
-  '/assets/aistudio/avatar-4_941cc1f4.jpg',
-  '/assets/aistudio/avatar-5_9d26c9ef.jpg',
-  '/assets/aistudio/avatar-6_947775c4.jpg',
-  '/assets/aistudio/avatar-7_929806d9.jpg',
-  '/assets/aistudio/avatar-8_2e3e65c5.jpg',
-  '/assets/aistudio/avatar-9_c5fd4a9b.jpg',
-  '/assets/aistudio/avatar-10_5c720cb7.jpg',
+  '/assets/avatar-1_2c5064ae.jpg',
+  '/assets/avatar-2_d986a42b.jpg',
+  '/assets/avatar-3_ce654603.jpg',
+  '/assets/avatar-4_941cc1f4.jpg',
+  '/assets/avatar-5_9d26c9ef.jpg',
+  '/assets/avatar-6_947775c4.jpg',
+  '/assets/avatar-7_929806d9.jpg',
+  '/assets/avatar-8_2e3e65c5.jpg',
+  '/assets/avatar-9_c5fd4a9b.jpg',
+  '/assets/avatar-10_5c720cb7.jpg',
 ] as const;
 
 /**
@@ -267,3 +267,131 @@ export const GRADIENT_ABLE_HEADER_PRESETS: GradientHeaderPreset[] = [
     gradientCss: 'linear-gradient(to right, #3b4650, #647688)',
   },
 ];
+
+export interface PengurusPositionOption {
+  value: string;
+  label: string;
+  disabled: boolean;
+}
+
+function normJabatan(j?: string): string {
+  return (j || '').trim().toLowerCase();
+}
+
+/**
+ * Menghitung kuota jabatan Pengurus:
+ * - Wakil Ketua Kelas: maksimal 1
+ * - Bendahara: maksimal 2 (otomatis "Bendahara" lalu "Bendahara 2")
+ * - Sekretaris: maksimal 2 (otomatis "Sekretaris" lalu "Sekretaris 2")
+ */
+export function getAvailablePengurusPositions(
+  members: ClassMember[],
+  excludeMemberId?: string
+): PengurusPositionOption[] {
+  const others = members.filter(
+    (m) => m.id !== excludeMemberId && m.role === 'pengurus'
+  );
+
+  const hasWakil = others.some(
+    (m) => normJabatan(m.jabatan) === 'wakil ketua kelas'
+  );
+
+  const hasBendahara1 = others.some((m) => {
+    const j = normJabatan(m.jabatan);
+    return j === 'bendahara' || j === 'bendahara 1';
+  });
+  const hasBendahara2 = others.some(
+    (m) => normJabatan(m.jabatan) === 'bendahara 2'
+  );
+
+  const hasSekretaris1 = others.some((m) => {
+    const j = normJabatan(m.jabatan);
+    return j === 'sekretaris' || j === 'sekretaris 1' || j === 'sekertaris';
+  });
+  const hasSekretaris2 = others.some((m) => {
+    const j = normJabatan(m.jabatan);
+    return j === 'sekretaris 2' || j === 'sekertaris 2';
+  });
+
+  const bendaharaOption: PengurusPositionOption = !hasBendahara1
+    ? {value: 'Bendahara', label: 'Bendahara', disabled: false}
+    : !hasBendahara2
+      ? {value: 'Bendahara 2', label: 'Bendahara 2', disabled: false}
+      : {
+          value: '__bendahara_full__',
+          label: 'Bendahara (Penuh 2/2)',
+          disabled: true,
+        };
+
+  const sekretarisOption: PengurusPositionOption = !hasSekretaris1
+    ? {value: 'Sekretaris', label: 'Sekretaris', disabled: false}
+    : !hasSekretaris2
+      ? {value: 'Sekretaris 2', label: 'Sekretaris 2', disabled: false}
+      : {
+          value: '__sekretaris_full__',
+          label: 'Sekretaris (Penuh 2/2)',
+          disabled: true,
+        };
+
+  return [
+    {
+      value: 'Wakil Ketua Kelas',
+      label: hasWakil
+        ? 'Wakil Ketua Kelas (Sudah Terisi)'
+        : 'Wakil Ketua Kelas',
+      disabled: hasWakil,
+    },
+    bendaharaOption,
+    sekretarisOption,
+  ];
+}
+
+export function resolvePengurusJabatan(
+  members: ClassMember[],
+  requestedJabatan?: string,
+  excludeMemberId?: string
+): {jabatan?: string; error?: string} {
+  const options = getAvailablePengurusPositions(members, excludeMemberId);
+  const req = normJabatan(requestedJabatan);
+
+  if (req === 'ketua kelas') {
+    const current = members.find((m) => m.id === excludeMemberId);
+    if (current && normJabatan(current.jabatan) === 'ketua kelas') {
+      return {jabatan: 'Ketua Kelas'};
+    }
+  }
+
+  if (req === 'wakil ketua kelas') {
+    const wakilOpt = options.find((o) => o.value === 'Wakil Ketua Kelas');
+    if (!wakilOpt || wakilOpt.disabled) {
+      return {error: 'Jabatan Wakil Ketua Kelas sudah terisi (maksimal 1).'};
+    }
+    return {jabatan: 'Wakil Ketua Kelas'};
+  }
+
+  if (req.startsWith('bendahara')) {
+    const benOpt = options[1];
+    if (benOpt.disabled) {
+      return {error: 'Kuota Bendahara sudah penuh (maksimal 2 orang).'};
+    }
+    return {jabatan: benOpt.value};
+  }
+
+  if (req.startsWith('sekretaris') || req.startsWith('sekertaris')) {
+    const sekOpt = options[2];
+    if (sekOpt.disabled) {
+      return {error: 'Kuota Sekretaris sudah penuh (maksimal 2 orang).'};
+    }
+    return {jabatan: sekOpt.value};
+  }
+
+  // Fallback jika tidak spesifik (misal tombol "Jadikan Pengurus"): pilih slot tersedia pertama
+  const firstOpen = options.find((o) => !o.disabled);
+  if (!firstOpen) {
+    return {
+      error:
+        'Kuota seluruh jabatan Pengurus (Wakil Ketua, Bendahara 1-2, Sekretaris 1-2) sudah penuh.',
+    };
+  }
+  return {jabatan: firstOpen.value};
+}

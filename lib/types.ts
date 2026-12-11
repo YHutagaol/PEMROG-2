@@ -44,6 +44,9 @@ export interface TaskCompletionEntry {
   completedAt: string;
   note?: string;
   referenceUrl?: string;
+  attachmentName?: string;
+  attachmentMimeType?: string;
+  attachmentDataUrl?: string;
 }
 
 export type TaskPriority = 'normal' | 'penting' | 'mendesak';
@@ -167,6 +170,15 @@ export interface TelegramSimulatedLog {
   chatTarget: string;
 }
 
+export interface TaskReminderSetting {
+  enabled: boolean;
+  time: string;
+  timesPerDay: number;
+  lastSentDate?: string;
+  sentCountToday?: number;
+  hMinus2Sent?: boolean;
+}
+
 export interface TelegramConfig {
   botName: string;
   botUsername: string;
@@ -176,6 +188,7 @@ export interface TelegramConfig {
   autoRemindHMinus1: boolean;
   connectedGroupTitle: string;
   webAppUrl: string;
+  memberTaskReminders?: Record<string, Record<string, TaskReminderSetting>>;
 }
 
 export interface DirectMessage {
